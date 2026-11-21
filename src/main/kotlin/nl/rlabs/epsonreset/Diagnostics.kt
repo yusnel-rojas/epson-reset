@@ -10,6 +10,7 @@ import nl.rlabs.epsonreset.device.Link
 import nl.rlabs.epsonreset.device.PrinterDiscovery
 import nl.rlabs.epsonreset.device.PrinterTransports
 import nl.rlabs.epsonreset.i18n.resolveNow
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.protocol.FakeTransport
@@ -135,7 +136,9 @@ object Diagnostics {
 
         section("Dry run: $modelName  [SIMULATED — no printer involved]")
 
-        val sequence = SequenceGenerator.generate(model)
+        val profile = PrinterProfiles.resolve(model.name)
+        println("behaviour  ${profile.name}")
+        val sequence = profile.reset.sequence(model)
         println("groups     ${model.padGroups.size}")
         model.padGroups.forEach {
             println(
@@ -149,15 +152,15 @@ object Diagnostics {
 
         println("first read")
         println(
-            Executor.hexDump(SequenceGenerator.readPacket(model.readKey, model.padGroups.first().addresses.first()))
+            Executor.hexDump(profile.reset.readPacket(model, model.padGroups.first().addresses.first()))
                 .prependIndent("   "),
         )
 
         val transport = FakeTransport()
-        val before = CounterReader.readAll(transport, model)
+        val before = profile.pads.read(transport, model)
         println("read       ${before.answered}/${before.total} answered  (simulated EEPROM, 0x7F fill)")
 
-        val result = Executor.execute(
+        val result = profile.reset.execute(
             transport = transport,
             sequence = sequence,
             options = Executor.Options(interPacketDelayMs = 0, retryDelayMs = 0),
@@ -165,7 +168,7 @@ object Diagnostics {
         println("result     ${if (result.success) "OK" else "FAILED — ${result.error}"}")
         println("write ACKs ${result.writesAcknowledged}/${result.writesTotal}")
 
-        val after = CounterReader.readAll(transport, model)
+        val after = profile.pads.read(transport, model)
         println("read-back  ${if (after.allAtResetValue) "all addresses at reset values" else "MISMATCH"}")
         after.readings.take(6).forEach {
             println(
@@ -213,18 +216,21 @@ object Diagnostics {
             }
 
             is PrinterTransports.OpenResult.Ok -> opened.transport.use { transport ->
-                val specs = CounterSpecs.load()[model.name] ?: emptyList()
-                val report = CounterReader.readAll(transport, model, specs)
+                val profile = PrinterProfiles.resolve(model.name, device.product)
+                val specs = profile.pads.specs(model, CounterSpecs.load()[model.name] ?: emptyList())
+                val report = profile.pads.read(transport, model, specs)
 
                 // The status block needs the channel that readAll already opened.
-                CounterReader.readStatus(transport)?.let { status ->
+                profile.errors.readStatus(transport)?.let { status ->
                     println()
                     status.serial?.let { println("   serial     $it") }
-                    status.errorCode?.let { println("   error      ${Status.describeError(it)}") }
-                    if (status.inkLevels.isNotEmpty()) {
+                    status.errorCode?.let { println("   error      ${profile.errors.describePlain(it)}") }
+                    val levels = profile.ink.fromStatus(status)
+                    if (levels.isNotEmpty()) {
                         println("   ink levels:")
-                        for (ink in status.inkLevels) {
-                            println("   %-14s %3d%%%s".format(ink.colour, ink.percent, if (ink.isLow) "   LOW" else ""))
+                        for (ink in levels) {
+                            val low = if (profile.ink.isLow(ink)) "   LOW" else ""
+                            println("   %-14s %3d%%%s".format(ink.colour, ink.percent, low))
                         }
                     }
                 }
@@ -248,7 +254,7 @@ object Diagnostics {
                 if (specs.isNotEmpty()) {
                     println()
                     println("   counters (grouped, little-endian):")
-                    for (c in CounterReader.decode(report.readings, specs)) {
+                    for (c in profile.pads.decode(report.readings, specs)) {
                         println(
                             "   %-10s %-24s addr %s%s".format(
                                 c.display,

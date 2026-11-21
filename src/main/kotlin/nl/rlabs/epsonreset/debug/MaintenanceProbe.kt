@@ -3,6 +3,7 @@ package nl.rlabs.epsonreset.debug
 import nl.rlabs.epsonreset.device.Link
 import nl.rlabs.epsonreset.device.PrinterDiscovery
 import nl.rlabs.epsonreset.device.PrinterTransports
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.Alignment
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Maintenance
@@ -23,6 +24,9 @@ import java.util.Locale
  * this and the most likely thing to need a second attempt.
  */
 object MaintenanceProbe {
+
+    /** A probe has no model to go by, so it tries the generic way of doing each job. */
+    private val jobs = PrinterProfiles.generic.maintenance
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -61,8 +65,8 @@ object MaintenanceProbe {
             println("   ${op.label} — ${op.summary}")
             println("   ink        ${op.inkCost.label}${if (op.printsPage) ", prints a page" else ""}")
             println("   confidence ${op.confidence.name.lowercase()}")
-            println("   control    ${hex(Maintenance.packetFor(op))}")
-            println("   remote     ${hex(Maintenance.remoteSequenceFor(op))}")
+            println("   control    ${hex(jobs.controlPacket(op))}")
+            println("   remote     ${hex(jobs.remoteSequence(op))}")
         }
 
         section("Printer")
@@ -117,7 +121,7 @@ object MaintenanceProbe {
         section("${operation.label}  ${if (live) "[LIVE — this spends ink]" else "[preview]"}")
 
         if (!live) {
-            println("would send ${hex(Maintenance.remoteSequenceFor(operation, parameters))}")
+            println("would send ${hex(jobs.remoteSequence(operation, parameters))}")
             println("params     ${parameters.joinToString(" ") { "%02X".format(it) }.ifEmpty { "(none)" }}")
             println("ink cost   ${operation.inkCost.label}")
             if (operation.raisesWasteCounter) {
@@ -134,9 +138,9 @@ object MaintenanceProbe {
         }
 
         val result = if (useControl) {
-            connection.open()?.use { Maintenance.run(it, operation, listener) }
+            connection.open()?.use { jobs.runOnControlChannel(it, operation, listener) }
         } else {
-            Maintenance.runInRemoteMode(connection, operation, parameters, listener, precheck)
+            jobs.run(connection, operation, parameters, listener, precheck)
         } ?: run {
             println("Could not open the printer.")
             return
@@ -214,7 +218,7 @@ object MaintenanceProbe {
             ?.mapNotNull { it.trim().toIntOrNull() }
 
         val stream = when {
-            save -> Alignment.save()
+            save -> jobs.alignmentSave()
             picks != null -> {
                 val byPass = Alignment.PASSES.zip(picks).toMap()
                 Alignment.problemWith(byPass)?.let {
@@ -222,9 +226,9 @@ object MaintenanceProbe {
                     println("\nGive one pair number per pass, e.g. --choose=8,8,8,8")
                     return
                 }
-                Alignment.choices(byPass)
+                jobs.alignmentChoices(byPass)
             }
-            else -> Alignment.patterns()
+            else -> jobs.alignmentPatterns()
         }
 
         section(

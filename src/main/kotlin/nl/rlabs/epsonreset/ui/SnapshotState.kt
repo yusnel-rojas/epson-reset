@@ -19,6 +19,8 @@ import nl.rlabs.epsonreset.device.MatchedPrinter
 import nl.rlabs.epsonreset.i18n.Strings
 import nl.rlabs.epsonreset.i18n.UiText
 import nl.rlabs.epsonreset.i18n.resolveNow
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.protocol.SequenceGenerator
@@ -105,6 +107,7 @@ class SnapshotState(
     private val readWasSimulated: () -> Boolean,
     private val status: () -> Status.Report?,
     private val specsFor: (PrinterModel) -> List<CounterSpec>,
+    private val profileFor: (PrinterModel?) -> PrinterProfile = { PrinterProfiles.generic },
     private val performRead: suspend (PrinterModel, MatchedPrinter?, Boolean) -> Unit,
     private val selectModel: (PrinterModel) -> Boolean,
     private val updateQuery: (String) -> Unit,
@@ -223,7 +226,8 @@ class SnapshotState(
             resetCancellation()
             startRun(Strings.get(Res.string.snap_generating))
 
-            val sequence = SequenceGenerator.generateWrites(model, backup.writes)
+            val behaviour = profileFor(model)
+            val sequence = behaviour.reset.writes(model, backup.writes)
             info(
                 Strings.get(
                     Res.string.snap_restoring,
@@ -269,14 +273,14 @@ class SnapshotState(
                     transport?.let {
                         if (net) {
                             onMain { updateProgress(0f, Strings.get(Res.string.snap_saving_overwritten)) }
-                            val before = CounterReader.readAll(it, model, specsFor(model), null, isCancelled)
+                            val before = behaviour.pads.read(it, model, specsFor(model), null, isCancelled)
                             when (val outcome = captureSafetyNet(model, sequence, before, device)) {
                                 is SafetyNet.Blocked -> return@let Executor.Result(error = outcome.reason)
                                 is SafetyNet.Saved -> savedFirst = outcome.file
                             }
                         }
 
-                        Executor.execute(
+                        behaviour.reset.execute(
                             transport = it,
                             sequence = sequence,
                             listener = listener,
@@ -561,7 +565,7 @@ class SnapshotState(
 
     private fun capture(model: PrinterModel, report: CounterReader.Report): Capture = EepromBackup.capture(
         model = model.name,
-        sequence = SequenceGenerator.generate(model),
+        sequence = profileFor(model).reset.sequence(model),
         readings = report.readings,
         printerSerial = identifyingSerial(selectedDevice()),
     )
@@ -624,7 +628,7 @@ class SnapshotState(
         get() {
             val backup = selectedSnapshot?.backup ?: return emptyList()
             val model = selectedSnapshotModel ?: return emptyList()
-            return CounterReader.decode(backup.readings(model), specsFor(model))
+            return profileFor(model).pads.decode(backup.readings(model), specsFor(model))
         }
 
     /**
@@ -659,7 +663,7 @@ class SnapshotState(
             val applied = plan.applyTo(report)
             return LiveRestore(
                 report = applied,
-                counters = model?.let { CounterReader.decode(applied.readings, specsFor(it)) }.orEmpty(),
+                counters = model?.let { profileFor(it).pads.decode(applied.readings, specsFor(it)) }.orEmpty(),
                 plan = plan,
                 running = running,
                 haveCurrent = live.isNotEmpty(),
@@ -793,6 +797,7 @@ class SnapshotState(
             val backup = selected.backup ?: return null
             val model = selectedSnapshotModel
             val specs = model?.let { specsFor(it) } ?: emptyList()
+            val pads = profileFor(model).pads
 
             val base = SnapshotComparison.Side(
                 label = selected.file.name,
@@ -814,7 +819,7 @@ class SnapshotState(
                         serial = identifyingSerial(selectedDevice()),
                         readings = report.readings,
                     )
-                    SnapshotComparison.compare(before = base, after = other, specs = specs)
+                    SnapshotComparison.compare(before = base, after = other, specs = specs, pads = pads)
                 }
 
                 is CompareTarget.Snapshot -> {
@@ -828,9 +833,9 @@ class SnapshotState(
                         readings = otherBackup.readings(model),
                     )
                     if (otherBackup.createdAt >= backup.createdAt) {
-                        SnapshotComparison.compare(before = base, after = other, specs = specs)
+                        SnapshotComparison.compare(before = base, after = other, specs = specs, pads = pads)
                     } else {
-                        SnapshotComparison.compare(before = other, after = base, specs = specs)
+                        SnapshotComparison.compare(before = other, after = base, specs = specs, pads = pads)
                     }
                 }
             }

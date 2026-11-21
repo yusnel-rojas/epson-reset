@@ -471,7 +471,7 @@ private fun Outcome(outcome: Calibration.Outcome?) {
 /** Exactly what leaves the machine, listed rather than described. */
 @Composable
 private fun Included(vm: ResetViewModel) {
-    val ink = vm.status?.inkLevels.orEmpty()
+    val ink = vm.profile.ink.fromStatus(vm.status)
 
     Column(
         Modifier
@@ -494,7 +494,7 @@ private fun Included(vm: ResetViewModel) {
                 } else {
                     stringResource(
                         Res.string.cal_report_ink,
-                        ink.joinToString(", ") { "${StatusText.inkColour(it).resolveNow()} ${it.percent}%" },
+                        ink.joinToString(", ") { "${vm.profile.ink.colourName(it).resolveNow()} ${it.percent}%" },
                     )
                 },
             ),

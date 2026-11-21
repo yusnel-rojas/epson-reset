@@ -228,9 +228,9 @@ private fun OverviewContent(vm: ResetViewModel, model: PrinterModel?) {
     CountersSection(vm, model)
 
     overview?.let {
-        if (it.status?.inkLevels?.isNotEmpty() == true || it.printerMib != null) {
+        if (vm.profile.ink.fromStatus(it.status).isNotEmpty() || it.printerMib != null) {
             Spacer(Modifier.height(12.dp))
-            SuppliesCard(it.status, it.printerMib)
+            SuppliesCard(it.status, it.printerMib, profile = vm.profile)
         }
         Spacer(Modifier.height(12.dp))
         CoverageCard(it)
@@ -241,7 +241,7 @@ private fun OverviewContent(vm: ResetViewModel, model: PrinterModel?) {
 private fun CountersSection(vm: ResetViewModel, model: PrinterModel) {
     val counterReport = vm.overviewReading?.counters
     val counterSpecs = vm.specsFor(model)
-    val summaryAvailable = overviewCounterSummaryAvailable(counterReport, counterSpecs)
+    val summaryAvailable = overviewCounterSummaryAvailable(counterReport, counterSpecs, vm.profile.pads)
 
     CounterViewSelector(vm, vm.counterView)
     Spacer(Modifier.height(8.dp))
@@ -252,6 +252,7 @@ private fun CountersSection(vm: ResetViewModel, model: PrinterModel) {
                 OverviewCountersCard(
                     report = counterReport,
                     specs = counterSpecs,
+                    pads = vm.profile.pads,
                     onCalibrate = if (vm.readReport == counterReport && !vm.readWasSimulated && !vm.reading) {
                         vm.calibration::open
                     } else {

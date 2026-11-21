@@ -8,6 +8,8 @@ import nl.rlabs.epsonreset.db.PrinterModel
 import nl.rlabs.epsonreset.device.DeviceMatcher
 import nl.rlabs.epsonreset.device.PrinterDiscovery
 import nl.rlabs.epsonreset.device.PrinterTransports
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.protocol.FakeTransport
@@ -61,7 +63,8 @@ object RestoreTool {
             return
         }
 
-        val sequence = SequenceGenerator.generateWrites(model, backup.writes)
+        val profile = PrinterProfiles.resolve(model.name)
+        val sequence = profile.reset.writes(model, backup.writes)
 
         section("Would write")
         println("   addr   restore to   reset had put")
@@ -79,7 +82,7 @@ object RestoreTool {
         println("\npackets    ${sequence.size}  (${sequence.count { Executor.isWritePacket(it) }} writes)")
 
         if (!live) {
-            simulate(sequence)
+            simulate(sequence, profile)
             println("\nThis wrote nothing. To write it for real:")
             // Echo back what was passed, not file.name — an out-of-directory path would not
             // resolve from its bare name.
@@ -87,7 +90,7 @@ object RestoreTool {
             return
         }
 
-        writeForReal(backup, model, db, sequence)
+        writeForReal(backup, model, db, sequence, profile)
     }
 
     private fun listBackups() {
@@ -118,11 +121,11 @@ object RestoreTool {
         return File(AppPaths.backups, path).takeIf { it.isFile }
     }
 
-    private fun simulate(sequence: List<ByteArray>) {
+    private fun simulate(sequence: List<ByteArray>, profile: PrinterProfile) {
         section("Simulated run  [no printer involved]")
 
         val transport = FakeTransport()
-        val result = Executor.execute(
+        val result = profile.reset.execute(
             transport = transport,
             sequence = sequence,
             options = Executor.Options(interPacketDelayMs = 0, retryDelayMs = 0),
@@ -136,6 +139,7 @@ object RestoreTool {
         model: PrinterModel,
         db: PrinterDatabase,
         sequence: List<ByteArray>,
+        profile: PrinterProfile,
     ) {
         section("Live restore  [REAL HARDWARE — this writes to EEPROM]")
 
@@ -187,13 +191,13 @@ object RestoreTool {
             }
 
             is PrinterTransports.OpenResult.Ok -> opened.transport.use { transport ->
-                val result = Executor.execute(transport = transport, sequence = sequence)
+                val result = profile.reset.execute(transport = transport, sequence = sequence)
 
                 println("result     ${if (result.success) "OK" else "FAILED — ${result.error}"}")
                 println("write ACKs ${result.writesAcknowledged}/${result.writesTotal}")
 
                 if (result.success) {
-                    val back = CounterReader.readAll(transport, model)
+                    val back = profile.pads.read(transport, model)
                     val saved = backup.entries.associate { it.address to it.value }
                     val wrong = back.readings.filter { r ->
                         r.value != null && saved[r.address] != null && r.value != saved[r.address]

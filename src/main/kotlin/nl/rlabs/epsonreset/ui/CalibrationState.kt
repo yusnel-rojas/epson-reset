@@ -16,6 +16,8 @@ import nl.rlabs.epsonreset.db.PrinterModel
 import nl.rlabs.epsonreset.device.ConnectionTest
 import nl.rlabs.epsonreset.device.MatchedPrinter
 import nl.rlabs.epsonreset.i18n.Strings
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Status
 import nl.rlabs.epsonreset.resources.Res
@@ -63,6 +65,7 @@ class CalibrationState(
     private val counterSpecs: () -> CounterSpecs?,
     private val updateCounterSpecs: (CounterSpecs) -> Unit,
     private val specsFor: (PrinterModel) -> List<CounterSpec>,
+    private val profile: () -> PrinterProfile = { PrinterProfiles.generic },
     private val exportLog: () -> String = { "" },
     private val info: (String) -> Unit,
     private val good: (String) -> Unit,
@@ -373,7 +376,7 @@ class CalibrationState(
             transport = selectedDevice()?.device?.let { if (it.isNetwork) "network (SNMP)" else "USB" },
             firmware = lastTest()?.firmware,
             appVersion = AppVersion.display,
-            inkLevels = status()?.inkLevels.orEmpty().map { it.colour to it.percent },
+            inkLevels = profile().ink.fromStatus(status()).map { it.colour to it.percent },
             statusFields = statusFields,
             note = note,
             log = exportLog(),

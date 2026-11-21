@@ -86,6 +86,27 @@ object PrinterMib {
     /** A waste receptacle this full is flagged, mirroring the low-ink warning at the other extreme. */
     private const val WASTE_FULL_THRESHOLD = 80
 
+    /** Which way a supply's level counts. */
+    enum class LevelMeaning {
+        /** What is left: ink in a tank, or room in a receptacle. */
+        REMAINING,
+
+        /** What has gone: how full a receptacle already is. */
+        USED,
+
+        ;
+
+        companion object {
+            /**
+             * What a waste receptacle's level means unless a printer's profile says otherwise: how
+             * full it is, which is how this app has always shown a maintenance box. RFC 3805
+             * defines the level as "the remaining space" instead, so a printer found to follow the
+             * letter of it gets a profile that says [REMAINING].
+             */
+            val DEFAULT_FOR_WASTE = USED
+        }
+    }
+
     /** One row of `prtMarkerSuppliesTable`, decoded. */
     data class Supply(
         val index: Int,
@@ -95,6 +116,12 @@ object PrinterMib {
         val level: Int?,
         val maxCapacity: Int?,
         val colour: String?,
+        /**
+         * How a waste receptacle's [level] is to be read. A printer's profile sets this where the
+         * reading enters the app — see [nl.rlabs.epsonreset.profile.PrinterProfile.PadLevels].
+         * Ignored for a consumable, whose level is always what is left.
+         */
+        val levelMeans: LevelMeaning = LevelMeaning.DEFAULT_FOR_WASTE,
     ) {
         val isWaste: Boolean get() = classCode == CLASS_RECEPTACLE || typeCode in WASTE_TYPES
 
@@ -109,16 +136,25 @@ object PrinterMib {
             }
 
         /**
-         * Level as a percentage of capacity, or null when either value is one of the MIB's negative
-         * sentinels (`-1` other, `-2` unknown, `-3` some-remaining) or capacity is not a real maximum.
+         * The level as the printer sent it, as a percentage of capacity — or null when either
+         * value is one of the MIB's negative sentinels (`-1` other, `-2` unknown, `-3`
+         * some-remaining) or capacity is not a real maximum.
          */
-        val percent: Int?
+        val levelPercent: Int?
             get() {
                 val l = level ?: return null
                 val max = maxCapacity ?: return null
                 if (l < 0 || max <= 0) return null
                 return (l * 100 / max).coerceIn(0, 100)
             }
+
+        /**
+         * The figure worth showing: how much of a consumable is left, or how full a receptacle is.
+         * For a receptacle whose level is the room [LevelMeaning.REMAINING], that is the
+         * complement of what the printer sent.
+         */
+        val percent: Int?
+            get() = levelPercent?.let { if (isWaste && levelMeans == LevelMeaning.REMAINING) 100 - it else it }
 
         /** What a level says when it can't be a percentage. */
         val levelNote: UiText?

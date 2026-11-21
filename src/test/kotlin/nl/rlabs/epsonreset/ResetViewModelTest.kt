@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import nl.rlabs.epsonreset.backup.EepromBackup
+import nl.rlabs.epsonreset.db.CounterSpec
 import nl.rlabs.epsonreset.db.CounterSpecs
 import nl.rlabs.epsonreset.db.ModelCapabilities
 import nl.rlabs.epsonreset.db.PadGroup
@@ -26,6 +27,8 @@ import nl.rlabs.epsonreset.history.CounterJournal
 import nl.rlabs.epsonreset.i18n.resolveNow
 import nl.rlabs.epsonreset.net.PrinterMib
 import nl.rlabs.epsonreset.net.SavedPrinters
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.DeviceId
 import nl.rlabs.epsonreset.protocol.Executor
@@ -219,6 +222,7 @@ private fun TestScope.viewModel(
     openFailure: PrinterTransports.OpenResult.Failed? = null,
     choicesFile: File = File(createTempDirectory("vm-test").toFile(), "model-choices.txt"),
     historyFile: File = File(createTempDirectory("vm-test").toFile(), "counter-history.jsonl"),
+    profile: PrinterProfile = PrinterProfiles.generic,
 ) = ResetViewModel(
     scope = this,
     io = io,
@@ -226,6 +230,7 @@ private fun TestScope.viewModel(
     discover = discover,
     connectionTest = connectionTest,
     queryPrinterMib = queryPrinterMib,
+    resolveProfile = { _, _ -> profile },
     loadSavedPrinters = loadSavedPrinters,
     addSavedPrinter = addSavedPrinter,
     removeSavedPrinter = removeSavedPrinter,
@@ -2857,5 +2862,129 @@ class ViewModelLogExportTest {
 
         assertContains(export, "[TRACE] -> 1B 01 40 45 4A 4C")
         assertContains(export, "[INFO] an ordinary line")
+    }
+}
+
+/** A registered profile reaches the hardware through the view model with no other wiring. */
+class ViewModelProfileTest {
+
+    @Test
+    fun `a reset sends the profile's own sequence and skips advice it says is not needed`() = runTest {
+        val printer = ScriptedPrinter(memory = mapOf(58 to 0x19, 59 to 0x0F))
+        val oneAddress = object : PrinterProfile() {
+            override val reset = object : PadReset() {
+                override fun sequence(model: PrinterModel) = writes(model, listOf(58 to 0))
+                override val needsPowerCycle = false
+            }
+        }
+        val vm = viewModel(transport = printer, profile = oneAddress)
+
+        vm.select(printer())
+        vm.dryRun = false
+        vm.run()
+        advanceUntilIdle()
+
+        assertEquals(listOf(58 to 0), printer.writes)
+        assertFalse(vm.said("Power-cycle the printer"))
+    }
+
+    @Test
+    fun `the generic reset writes every address and asks for a power cycle`() = runTest {
+        val printer = ScriptedPrinter(memory = mapOf(58 to 0x19, 59 to 0x0F))
+        val vm = viewModel(transport = printer)
+
+        vm.select(printer())
+        vm.dryRun = false
+        vm.run()
+        advanceUntilIdle()
+
+        assertEquals(listOf(58 to 0, 59 to 0), printer.writes)
+        assertTrue(vm.said("Power-cycle the printer"))
+    }
+
+    @Test
+    fun `maintenance asks the profile whether to start and how to run`() = runTest {
+        val ran = mutableListOf<Maintenance.Operation>()
+        var blocked: String? = "Not while the lid is open"
+        val own = object : PrinterProfile() {
+            override val errors = object : ErrorHandling() {
+                override fun maintenanceBlockedReason(status: Status.Report?) = blocked
+            }
+            override val maintenance = object : MaintenanceJobs() {
+                override fun run(
+                    connection: Maintenance.Connection,
+                    operation: Maintenance.Operation,
+                    parameters: List<Int>,
+                    listener: Maintenance.Listener?,
+                    precheck: Boolean,
+                ): Maintenance.Result {
+                    ran += operation
+                    return Maintenance.Result(operation, true, Status.STATE_IDLE, Status.STATE_SELF_TEST, ByteArray(0))
+                }
+            }
+        }
+        val hardware = ScriptedPrinter(state = Status.STATE_IDLE)
+        val vm = viewModel(transport = hardware, profile = own)
+        vm.select(printer())
+
+        assertEquals("Not while the lid is open", vm.maintenance.blockedReason)
+        vm.maintenance.run(Maintenance.Operation.NOZZLE_CHECK)
+        advanceUntilIdle()
+        assertTrue(ran.isEmpty())
+
+        blocked = null
+        vm.maintenance.run(Maintenance.Operation.NOZZLE_CHECK)
+        advanceUntilIdle()
+
+        assertEquals(listOf(Maintenance.Operation.NOZZLE_CHECK), ran)
+        assertEquals(0, hardware.packets, "the profile ran the job, so the generic path sent nothing")
+    }
+
+    @Test
+    fun `the overview shows supplies the way the profile reads them`() = runTest {
+        val countsRoomLeft = object : PrinterProfile() {
+            override val pads = object : PadLevels() {
+                override val wasteLevelMeans = PrinterMib.LevelMeaning.REMAINING
+            }
+        }
+        val mib = PrinterMib.Reading(
+            lifeCount = 10,
+            supplies = listOf(PrinterMib.Supply(1, "Maintenance box", 4, 8, 88, 100, null)),
+        )
+        val vm = viewModel(
+            connectionTest = { _, _ ->
+                ConnectionTest.Result(
+                    opened = true,
+                    identity = null,
+                    answered = true,
+                    status = null,
+                    overNetwork = true,
+                )
+            },
+            queryPrinterMib = { mib },
+            profile = countsRoomLeft,
+        )
+        vm.select(printer(link = Link.Network("192.0.2.30")))
+        vm.dryRun = false
+
+        vm.refreshOverview()
+        advanceUntilIdle()
+
+        val overview = assertNotNull(vm.overviewReading)
+        assertEquals(12, overview.printerMib?.supplies?.single()?.percent)
+        assertTrue(overview.alerts.none { "Maintenance box" in it.title.resolveNow() }, "12% full is no warning")
+    }
+
+    @Test
+    fun `the counter layout comes from the profile`() = runTest {
+        val spec = CounterSpec(listOf(58), "Own counter", max = 100)
+        val own = object : PrinterProfile() {
+            override val pads = object : PadLevels() {
+                override fun specs(model: PrinterModel, base: List<CounterSpec>) = listOf(spec)
+            }
+        }
+        val vm = viewModel(profile = own)
+
+        assertEquals(listOf(spec), vm.specsFor(testModel))
     }
 }

@@ -10,6 +10,8 @@ import nl.rlabs.epsonreset.device.DetectedPrinter
 import nl.rlabs.epsonreset.device.MatchedPrinter
 import nl.rlabs.epsonreset.device.PrinterTransports
 import nl.rlabs.epsonreset.i18n.Strings
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.Maintenance
 import nl.rlabs.epsonreset.protocol.Status
 import nl.rlabs.epsonreset.resources.Res
@@ -31,6 +33,7 @@ class MaintenanceState(
     private val io: CoroutineContext,
     private val selectedDevice: () -> MatchedPrinter?,
     private val status: () -> Status.Report?,
+    private val profile: () -> PrinterProfile = { PrinterProfiles.generic },
     private val otherOperationRunning: () -> Boolean,
     private val transports: (DetectedPrinter) -> PrinterTransports.OpenResult,
     private val trace: (String) -> Unit,
@@ -77,7 +80,7 @@ class MaintenanceState(
             }
             running?.let { return Strings.get(Res.string.maint_block_running, Strings.get(it.title)) }
             if (otherOperationRunning()) return Strings.get(Res.string.maint_block_other_operation)
-            return Maintenance.blockedReason(status())
+            return profile().errors.maintenanceBlockedReason(status())
         }
 
     /** The evidence gate in front of both cleaning operations. */
@@ -167,8 +170,9 @@ class MaintenanceState(
                 override fun onNote(text: String) = onMain { info(text) }
             }
 
+            val jobs = profile().maintenance
             val result = withContext(io) {
-                Maintenance.runInRemoteMode(connection, operation, listener = listener)
+                jobs.run(connection, operation, listener = listener)
             }
             lastResult = result
             running = null

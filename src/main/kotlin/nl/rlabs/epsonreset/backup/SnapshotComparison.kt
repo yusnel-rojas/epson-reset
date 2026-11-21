@@ -3,6 +3,8 @@ package nl.rlabs.epsonreset.backup
 import nl.rlabs.epsonreset.db.CounterSpec
 import nl.rlabs.epsonreset.i18n.UiText
 import nl.rlabs.epsonreset.i18n.resolveNow
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.resources.Res
 import nl.rlabs.epsonreset.resources.comparison_changed_count
@@ -135,7 +137,12 @@ object SnapshotComparison {
     }
 
     /** Pairs two samples up, oldest first. */
-    fun compare(before: Side, after: Side, specs: List<CounterSpec> = emptyList()): Result {
+    fun compare(
+        before: Side,
+        after: Side,
+        specs: List<CounterSpec> = emptyList(),
+        pads: PrinterProfile.PadLevels = PrinterProfiles.generic.pads,
+    ): Result {
         val beforeBytes = before.byAddress
         val afterBytes = after.byAddress
 
@@ -154,8 +161,8 @@ object SnapshotComparison {
             )
         }
 
-        val decodedBefore = CounterReader.decode(before.readings, specs)
-        val decodedAfter = CounterReader.decode(after.readings, specs)
+        val decodedBefore = pads.decode(before.readings, specs)
+        val decodedAfter = pads.decode(after.readings, specs)
 
         val counters = specs.indices.map { i ->
             CounterDelta(

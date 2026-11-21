@@ -30,6 +30,9 @@ object Executor {
         options: Options = Options(),
         listener: Listener? = null,
         isCancelled: () -> Boolean = { false },
+        /** What this printer replies when a write took, and when it refused it. */
+        isWriteAccepted: (ByteArray) -> Boolean = ::isWriteOkAck,
+        isWriteRejected: (ByteArray) -> Boolean = ::isWriteNgAck,
     ): Result {
         var packetsSent = 0
         var ackCount = 0
@@ -108,7 +111,7 @@ object Executor {
                     break
                 }
 
-                if (isWriteNgAck(ack)) {
+                if (isWriteRejected(ack)) {
                     writesRejected++
                     writeTarget?.let { (address, value) ->
                         listener?.onWrite(address, value, WriteState.FAILED)
@@ -120,7 +123,7 @@ object Executor {
                     )
                 }
 
-                if (isWriteOkAck(ack)) {
+                if (isWriteAccepted(ack)) {
                     writesAcknowledged++
                     confirmed = true
                     writeTarget?.let { (address, value) ->
