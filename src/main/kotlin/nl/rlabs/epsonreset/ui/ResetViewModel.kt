@@ -12,6 +12,7 @@ import nl.rlabs.epsonreset.AppPaths
 import nl.rlabs.epsonreset.Diag
 import nl.rlabs.epsonreset.backup.Capture
 import nl.rlabs.epsonreset.backup.EepromBackup
+import nl.rlabs.epsonreset.db.Calibration
 import nl.rlabs.epsonreset.db.CapabilitySummary
 import nl.rlabs.epsonreset.db.CounterSpec
 import nl.rlabs.epsonreset.db.CounterSpecs
@@ -42,6 +43,7 @@ import nl.rlabs.epsonreset.net.NetworkAddress
 import nl.rlabs.epsonreset.net.PrinterMib
 import nl.rlabs.epsonreset.net.SavedPrinters
 import nl.rlabs.epsonreset.prefs.PreferencesStore
+import nl.rlabs.epsonreset.probe.PrinterReport
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.protocol.FakeTransport
@@ -61,6 +63,8 @@ import nl.rlabs.epsonreset.resources.overview_reason_no_addresses
 import nl.rlabs.epsonreset.resources.overview_reason_no_model
 import nl.rlabs.epsonreset.resources.overview_reason_not_opened
 import nl.rlabs.epsonreset.resources.overview_reason_stopped
+import nl.rlabs.epsonreset.resources.report_no_browser
+import nl.rlabs.epsonreset.resources.report_opened
 import nl.rlabs.epsonreset.resources.via_confirmed
 import nl.rlabs.epsonreset.resources.via_network_advert
 import nl.rlabs.epsonreset.resources.via_snmp
@@ -2277,6 +2281,69 @@ class ResetViewModel(
         appendLine("# mode: " + if (dryRun) "dry run" else "live")
         appendLine()
         log.joinTo(this, "\n") { "${it.time}  [${it.level}] ${it.text}" }
+    }
+
+    /** Everything known about the selected printer and how far the app got with it. */
+    fun printerReportContext(): PrinterReport.Context {
+        val device = selectedDevice?.device
+        val test = lastTest
+        val report = readReport
+        return PrinterReport.Context(
+            appVersion = AppVersion.display,
+            platform = "%s %s (%s), Java %s".format(
+                System.getProperty("os.name"),
+                System.getProperty("os.version"),
+                System.getProperty("os.arch"),
+                System.getProperty("java.version"),
+            ),
+            usb = if (LibUsb.instance != null) "libusb loaded" else "libusb not loaded — ${LibUsb.loadError}",
+            descriptor = device?.product,
+            manufacturer = device?.manufacturer,
+            productId = device?.pidHex,
+            link = device?.let { "${it.link.kind} (${it.link.where})" },
+            accessNote = device?.accessNote,
+            deviceId = test?.identity?.fields.orEmpty(),
+            crossCheckedAs = device?.crossCheck?.name,
+            reportedModel = test?.reportedModel,
+            firmware = test?.firmware,
+            selectedModel = selectedModel?.name,
+            matchConfidence = selectedDevice?.confidence?.name,
+            familyCandidates = selectedDevice?.candidates.orEmpty().map { it.name },
+            nearestModels = database?.let { db ->
+                DeviceMatcher.nearest(device?.product, db).map { it.name }
+            }.orEmpty(),
+            opened = test?.opened,
+            answered = test?.answered,
+            reach = test?.reach?.name,
+            refusal = test?.refusal,
+            failure = test?.failure,
+            state = status?.state?.let { "0x%02X".format(it) },
+            error = status?.errorDescription,
+            statusFields = status?.fields.orEmpty()
+                .filter { it.type != Status.TYPE_SERIAL && it.type != 0x1F }
+                .map { "${it.name} (0x%02X)".format(it.type) to it.hex },
+            reads = report?.readings.orEmpty().map { PrinterReport.Read(it.address, it.value) },
+            readError = report?.error,
+            simulated = readWasSimulated,
+            serials = listOfNotNull(device?.serial, device?.canonicalSerial, test?.serial, status?.serial),
+            log = exportLog(),
+        )
+    }
+
+    /**
+     * Opens the printer-report issue form, prefilled. The report goes on the clipboard as well,
+     * whole: a log is usually longer than a URL will carry, and the form says to paste it.
+     */
+    fun reportProblem(toClipboard: (String) -> Unit) {
+        val context = printerReportContext()
+        val submission = PrinterReport.submission(context)
+
+        toClipboard(PrinterReport.report(context))
+        if (Browser.open(submission.url)) {
+            info(Strings.get(Res.string.report_opened))
+        } else {
+            warn(Strings.get(Res.string.report_no_browser, Calibration.ISSUE_BASE))
+        }
     }
 
     private companion object {

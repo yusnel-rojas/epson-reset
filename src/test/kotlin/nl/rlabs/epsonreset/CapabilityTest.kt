@@ -127,8 +127,12 @@ class CapabilityTest {
         assertEquals(1352, summary.uncertain)
 
         // 6 counters declare a maximum in counters.json; calibrations.json adds the ET-282x family,
-        // the L3150, the L1800 and the ET-2870.
-        assertEquals(17, summary.withLimit)
+        // the L3150, the L1800, the ET-2870 and the L120.
+        assertEquals(18, summary.withLimit)
+
+        // Not measured, and counted apart for that reason: siblings of the ET-2820 and ET-2870,
+        // which agree on addr 48, 49 across the same layout and read key.
+        assertEquals(131, summary.withEstimate)
 
         // Zero as long as both data files are generated together: every model with a read layout has
         // reset data too.

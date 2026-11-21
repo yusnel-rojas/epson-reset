@@ -58,6 +58,7 @@ import nl.rlabs.epsonreset.resources.cal_count_label
 import nl.rlabs.epsonreset.resources.cal_dialog_title
 import nl.rlabs.epsonreset.resources.cal_disagrees
 import nl.rlabs.epsonreset.resources.cal_fills_a_gap
+import nl.rlabs.epsonreset.resources.cal_has_estimate
 import nl.rlabs.epsonreset.resources.cal_has_maximum
 import nl.rlabs.epsonreset.resources.cal_intro
 import nl.rlabs.epsonreset.resources.cal_limit_marker
@@ -90,6 +91,9 @@ import nl.rlabs.epsonreset.resources.cal_siblings
 import nl.rlabs.epsonreset.resources.cal_source_confirmed
 import nl.rlabs.epsonreset.resources.cal_source_reported
 import nl.rlabs.epsonreset.resources.cal_source_selected
+import nl.rlabs.epsonreset.resources.cal_status_confirms
+import nl.rlabs.epsonreset.resources.cal_status_silent
+import nl.rlabs.epsonreset.resources.cal_status_unknown
 import nl.rlabs.epsonreset.resources.cal_undo
 import nl.rlabs.epsonreset.resources.cal_use_maximum
 import org.jetbrains.compose.resources.stringResource
@@ -312,6 +316,12 @@ private fun CounterRow(calibration: CalibrationState, row: CalibrationState.Row)
         Text(
             if (existing == null) {
                 stringResource(Res.string.cal_no_maximum)
+            } else if (spec.isEstimated) {
+                stringResource(
+                    Res.string.cal_has_estimate,
+                    existing,
+                    spec.estimatedFrom.joinToString(", "),
+                )
             } else {
                 stringResource(
                     Res.string.cal_has_maximum,
@@ -320,7 +330,7 @@ private fun CounterRow(calibration: CalibrationState, row: CalibrationState.Row)
                 )
             },
             style = MaterialTheme.typography.labelSmall,
-            color = if (existing == null) StatusColors.warn else StatusColors.muted,
+            color = if (existing == null || spec.isEstimated) StatusColors.warn else StatusColors.muted,
         )
 
         Spacer(Modifier.height(8.dp))
@@ -358,6 +368,21 @@ private fun CounterRow(calibration: CalibrationState, row: CalibrationState.Row)
                 stringResource(Res.string.cal_service_required),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (input.serviceRequired) {
+            val reported = calibration.wasteFullReported
+            Text(
+                stringResource(
+                    when (reported) {
+                        true -> Res.string.cal_status_confirms
+                        false -> Res.string.cal_status_silent
+                        null -> Res.string.cal_status_unknown
+                    },
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (reported == true) StatusColors.muted else StatusColors.warn,
             )
         }
 

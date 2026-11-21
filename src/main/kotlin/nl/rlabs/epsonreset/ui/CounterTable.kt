@@ -52,7 +52,9 @@ import nl.rlabs.epsonreset.resources.Res
 import nl.rlabs.epsonreset.resources.counters_answered
 import nl.rlabs.epsonreset.resources.counters_check_maximums
 import nl.rlabs.epsonreset.resources.counters_coverage
+import nl.rlabs.epsonreset.resources.counters_detail_at_least
 import nl.rlabs.epsonreset.resources.counters_detail_bytes_only
+import nl.rlabs.epsonreset.resources.counters_detail_estimate
 import nl.rlabs.epsonreset.resources.counters_detail_no_maximum
 import nl.rlabs.epsonreset.resources.counters_detail_percent
 import nl.rlabs.epsonreset.resources.counters_endianness
@@ -92,6 +94,8 @@ internal data class OverviewCounterRow(
     val percent: Double?,
     val detail: String,
     val uncertain: Boolean,
+    /** The maximum is a measured sibling's, so the percentage is a guess and is marked as one. */
+    val estimated: Boolean = false,
 )
 
 internal enum class OverviewCounterLevel { LOW, REACHING, MAXED }
@@ -131,12 +135,23 @@ internal fun overviewCounterRows(report: CounterReader.Report, specs: List<Count
             percent = counter.percent,
             detail = when {
                 counter.value == null -> Strings.get(Res.string.counters_detail_bytes_only)
+                maximum != null && counter.spec.isEstimated ->
+                    Strings.get(
+                        Res.string.counters_detail_estimate,
+                        "%.1f".format(counter.percent),
+                        counter.spec.estimatedFrom.joinToString(", "),
+                    )
+
                 maximum != null ->
                     Strings.get(Res.string.counters_detail_percent, "%.1f".format(counter.percent))
+
+                counter.spec.lowerBound != null ->
+                    Strings.get(Res.string.counters_detail_at_least, "%,d".format(counter.spec.lowerBound))
 
                 else -> Strings.get(Res.string.counters_detail_no_maximum)
             },
             uncertain = counter.spec.isUncertain,
+            estimated = counter.spec.isEstimated,
         )
     }.toMutableList()
 
@@ -226,7 +241,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
                 color = if (row.uncertain) StatusColors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            if (percent == null) {
+            if (percent == null || row.estimated) {
                 Text(row.detail, style = MaterialTheme.typography.labelSmall, color = StatusColors.muted, maxLines = 1)
             }
         }
@@ -249,7 +264,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "%.1f%%".format(percent),
+                if (row.estimated) "~%.0f%%".format(percent) else "%.1f%%".format(percent),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -263,7 +278,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
 
         Text(
             if (row.maximum != null && row.value != null) {
-                "${row.current} / %,d".format(row.maximum)
+                "${row.current} / ${if (row.estimated) "~" else ""}%,d".format(row.maximum)
             } else {
                 row.current
             },
@@ -487,7 +502,7 @@ private fun CounterByteRow(
                 )
                 counter.spec.max?.takeIf { it > 0 }?.let { max ->
                     Text(
-                        " / $max",
+                        if (counter.spec.isEstimated) " / ~$max" else " / $max",
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,7 +511,7 @@ private fun CounterByteRow(
                 counter.percent?.let { pct ->
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "%.2f%%".format(pct),
+                        if (counter.spec.isEstimated) "~%.0f%%".format(pct) else "%.2f%%".format(pct),
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         color = when {

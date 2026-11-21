@@ -98,6 +98,36 @@ object DeviceMatcher {
         .joinToString(" ")
         .trim()
 
+    private val MODEL_TOKEN = Regex("""^([A-Z]+-?)(\d+)""")
+
+    /**
+     * The database entries closest in name to a printer the database does not have: same lettered
+     * prefix, nearest number first. `L3350` is not in the data, and `L3250`..`L3289` are — which
+     * says nothing certain about the L3350, and is still the family worth trying before the other
+     * hundred and fifty read keys. Empty when the name resolves, or has no model-shaped token.
+     */
+    fun nearest(product: String?, db: PrinterDatabase, limit: Int = 8): List<nl.rlabs.epsonreset.db.PrinterModel> {
+        val raw = product?.takeIf { it.isNotBlank() } ?: return emptyList()
+        if (resolve(raw, db).model != null) return emptyList()
+
+        val token = normalise(raw).split(' ').firstNotNullOfOrNull { MODEL_TOKEN.find(it) } ?: return emptyList()
+        val prefix = token.groupValues[1]
+        val number = token.groupValues[2].toIntOrNull() ?: return emptyList()
+
+        return db.models
+            .mapNotNull { model ->
+                val theirs = MODEL_TOKEN.find(model.name.uppercase()) ?: return@mapNotNull null
+                if (theirs.groupValues[1] != prefix) return@mapNotNull null
+                // A model number one digit longer or shorter is another generation, not a neighbour.
+                if (theirs.groupValues[2].length != token.groupValues[2].length) return@mapNotNull null
+                val distance = kotlin.math.abs((theirs.groupValues[2].toIntOrNull() ?: return@mapNotNull null) - number)
+                model to distance
+            }
+            .sortedWith(compareBy({ it.second }, { it.first.name }))
+            .take(limit)
+            .map { it.first }
+    }
+
     /** Convenience for the UI: match everything found in one pass. */
     fun matchAll(devices: List<DetectedPrinter>, db: PrinterDatabase): List<MatchedPrinter> =
         devices.map { match(it, db) }

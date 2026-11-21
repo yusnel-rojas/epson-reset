@@ -527,7 +527,7 @@
     <string name="matrix_loading">Loading the database…</string>
     <string name="matrix_no_match">No models match.</string>
     <string name="matrix_title">Model capabilities</string>
-    <string name="matrix_summary">%1$s of %2$s models can be reset · %3$s decode to real values, %4$s partly · %5$s are platen-only · %6$s know a limit</string>
+    <string name="matrix_summary">%1$s of %2$s models can be reset · %3$s decode to real values, %4$s partly · %5$s are platen-only · %6$s know a limit, %7$s more estimate one from measured siblings</string>
     <string name="matrix_search">Search models</string>
     <string name="matrix_shown">%1$s shown</string>
     <string name="matrix_head_reset">The database has write keys and EEPROM addresses for this model, so the waste counters can be zeroed.</string>
@@ -647,6 +647,8 @@
     <string name="counters_detail_bytes_only">Current bytes; the complete counter value was not available.</string>
     <string name="counters_detail_percent">%1$s% of measured maximum</string>
     <string name="counters_detail_no_maximum">Maximum not measured</string>
+    <string name="counters_detail_estimate">~%1$s% — maximum estimated from %2$s, not measured on this model</string>
+    <string name="counters_detail_at_least">Maximum not measured; a printer of this model has read %1$s</string>
     <string name="counters_other_bytes">Other counter bytes</string>
     <string name="counters_other_bytes_detail">Reported addresses without a decoded counter layout.</string>
     <string name="counters_measure_maximum">Measure a maximum…</string>
@@ -672,6 +674,7 @@
     <string name="inspect_other_operation">Another printer operation is already in progress.</string>
     <string name="inspect_trying_keys">Trying read keys…</string>
     <string name="inspect_trying_keys_log">Trying %1$s known read keys — read-only, nothing is written.</string>
+    <string name="inspect_neighbours_first">This printer is not in the database. Trying the read keys of its nearest neighbours in name first: %1$s.</string>
     <string name="inspect_no_reply">No reply at all — the printer never opened a D4 channel. %1$s</string>
     <string name="inspect_no_key_answered">None of the known read keys produced a reading.</string>
     <string name="inspect_many_keys">More than one key answered, so this firmware probably doesn't check the read key. The sweep is the useful result, not the key.</string>
@@ -708,6 +711,10 @@
     <string name="inspect_step_sweep_title">Sweep the EEPROM</string>
     <string name="inspect_step_sweep_blurb">Reads every address in range and shows what came back. Read-only: the read command carries no write key, so this cannot alter the printer.</string>
     <string name="inspect_sweep_button">Sweep 0x0000–%1$s</string>
+    <string name="inspect_keep_baseline">Keep as baseline</string>
+    <string name="inspect_baseline_hint">To see the counters rather than guess at them: sweep, keep it as the baseline, print a page or run a head cleaning, then sweep again. The bytes that rose are the waste counters.</string>
+    <string name="inspect_baseline_held">Baseline kept. Make the printer use some ink — a page, a head cleaning — then sweep again; what changed is listed first.</string>
+    <string name="inspect_baseline_kept">Kept this sweep as the baseline. The next sweep with the same key is compared against it.</string>
     <string name="inspect_sweep_answered">%1$s of %2$s addresses answered</string>
     <string name="inspect_step_candidates_title">Candidate counters</string>
     <string name="inspect_step_candidates_blurb">Ranked by what the guess rests on. A family match means a model sharing your read key uses exactly these addresses — that is a good deal stronger than a byte pattern that merely looks like a count.</string>
@@ -897,6 +904,10 @@
     <string name="cal_source_selected">selected in the target</string>
     <string name="cal_no_maximum">This app has no maximum for this counter, so it shows no percentage. That is what is missing.</string>
     <string name="cal_has_maximum">This app has max %1$s, so it shows %2$s%. Measuring it again is still worth doing — that figure came from one printer.</string>
+    <string name="cal_has_estimate">Nobody has measured this counter on this model. The app borrows %1$s from %2$s, which share its layout and read key — a guess, shown with a ~. Measuring it here is what replaces the guess.</string>
+    <string name="cal_status_confirms">The printer's status block reports waste ink full (0x10), and the report will say so.</string>
+    <string name="cal_status_silent">The printer's status block does not report waste ink full, so this rests on your word and the report will say that. If several counters are ticked, only one of them stopped the printer.</string>
+    <string name="cal_status_unknown">No status block was read, so the printer's own account of service required is missing from the report.</string>
     <string name="cal_percent_label">Percentage another tool shows</string>
     <string name="cal_percent_placeholder">60.90</string>
     <string name="cal_count_label">…and the count it shows</string>
@@ -1091,6 +1102,9 @@
     <string name="log_hide_trace">Hide packet trace</string>
     <string name="log_show_trace">Show packet trace</string>
     <string name="log_copy">Copy</string>
+    <string name="log_report">Report a problem</string>
+    <string name="report_opened">Opened a printer report in your browser, and put the full report on the clipboard. Nothing has been sent: read it, describe what happened, and submit. The serial number is struck out.</string>
+    <string name="report_no_browser">Could not open a browser. The report is on the clipboard — file it at %1$s</string>
     <string name="log_clear">Clear</string>
 
 </resources>

@@ -8,7 +8,7 @@ body:
       value: |
         A percentage needs a maximum, and Epson publishes none: upstream declares one for 6 counters
         out of 626, and every other one this app knows was measured off a printer by hand. That is
-        the whole reason percentages exist for 14 models out of 1588.
+        the whole reason percentages exist for 18 models out of 1588.
 
         This form is how that number grows. **Epson Reset fills it in for you** — read the counters
         on the Reset tab, then use *Calibrate percentages → Open an issue*. Filling it in by hand is

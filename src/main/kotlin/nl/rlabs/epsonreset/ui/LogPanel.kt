@@ -37,6 +37,7 @@ import nl.rlabs.epsonreset.resources.log_clear
 import nl.rlabs.epsonreset.resources.log_copy
 import nl.rlabs.epsonreset.resources.log_hide
 import nl.rlabs.epsonreset.resources.log_hide_trace
+import nl.rlabs.epsonreset.resources.log_report
 import nl.rlabs.epsonreset.resources.log_show
 import nl.rlabs.epsonreset.resources.log_show_trace
 import nl.rlabs.epsonreset.resources.log_title
@@ -141,6 +142,9 @@ fun LogPanel(vm: ResetViewModel, modifier: Modifier = Modifier) {
                     }
                     TextButton(onClick = { copy(vm.exportLog()) }) {
                         Text(stringResource(Res.string.log_copy))
+                    }
+                    TextButton(onClick = { vm.reportProblem(copy) }) {
+                        Text(stringResource(Res.string.log_report))
                     }
                     TextButton(onClick = { vm.clearLog() }) { Text(stringResource(Res.string.log_clear)) }
                     TextButton(onClick = { vm.logCollapsed = true }) { Text(stringResource(Res.string.log_hide)) }

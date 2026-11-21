@@ -50,14 +50,21 @@ object DeviceInspector {
         fun onNote(text: String) {}
     }
 
-    /** Candidate read keys, most widely used first. */
-    fun candidateKeys(db: PrinterDatabase): List<Int> = db.models
-        .filter { it.hasResettableCounters && it.readKey != 0 }
-        .groupingBy { it.readKey }
-        .eachCount()
-        .entries
-        .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
-        .map { it.key }
+    /**
+     * Candidate read keys: [preferred] first, in the order given — the keys of the models nearest
+     * this printer in name, when it has a name — then the rest, most widely used first.
+     */
+    fun candidateKeys(db: PrinterDatabase, preferred: List<Int> = emptyList()): List<Int> {
+        val byUse = db.models
+            .filter { it.hasResettableCounters && it.readKey != 0 }
+            .groupingBy { it.readKey }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+
+        return (preferred.filter { it in byUse } + byUse).distinct()
+    }
 
     /** Models sharing a read key — the family whose layouts are the best guess for a new member. */
     fun siblingsOf(db: PrinterDatabase, readKey: Int): List<PrinterModel> =

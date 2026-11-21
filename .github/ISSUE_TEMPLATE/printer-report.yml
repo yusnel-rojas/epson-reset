@@ -1,0 +1,55 @@
+name: Printer not supported or not responding
+description: A printer the app does not know, cannot read, or did not reset
+title: "Printer report: "
+labels: ["printer-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        "It doesn't reset my printer" can mean the model is not in the database, the USB port is
+        held by something else, the firmware refuses the command, or the wrong sibling was matched —
+        and those need different fixes. The report tells them apart.
+
+        **Epson Reset writes it for you**: select the printer, try the read or reset that fails,
+        then use *Report a problem* in the log panel. It opens this form filled in. Nothing is sent
+        until you submit, and the serial number is struck out.
+
+  - type: input
+    id: printer
+    attributes:
+      label: Printer
+      description: The model as printed on the printer itself, not the series name on the box.
+      placeholder: L3350
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: >
+        What you tried, what you expected, and what the printer is doing — which lights blink,
+        what its panel or the driver says.
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Printer report
+      description: >
+        The app's report. If it was too long to prefill it is on your clipboard — paste it here.
+        Without the app: the output of `./gradlew diagnose`.
+      render: markdown
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: Before submitting
+      options:
+        - label: >
+            Connected over USB, with no print job queued. On Linux, tried once with `ipp-usb`
+            stopped (`sudo systemctl stop ipp-usb`) — it holds the interface the app needs.
+          required: false

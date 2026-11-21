@@ -208,6 +208,15 @@ class CalibrationState(
             }
         }
 
+    /**
+     * Whether the printer's own status block says the pad is full, or null when there is no status
+     * to go by. "Service required" is otherwise the contributor's word, and the report says which.
+     */
+    val wasteFullReported: Boolean?
+        get() = status()?.let { it.state == Status.STATE_ERROR && it.errorCode == Status.ERROR_WASTE_INK_FULL }
+
+    private val printerReportsWasteFull: Boolean get() = wasteFullReported == true
+
     /** One counter's line on the form. A null outcome means the user has not answered it yet. */
     data class Row(val counter: CounterReader.DecodedCounter, val outcome: Calibration.Outcome?)
 
@@ -215,7 +224,7 @@ class CalibrationState(
         get() = calibratableCounters.map { counter ->
             val input = input(counter.spec.addresses)
             val basis = when {
-                input.serviceRequired -> Calibration.Basis.ServiceRequired
+                input.serviceRequired -> Calibration.Basis.ServiceRequired(confirmed = printerReportsWasteFull)
                 input.percent.isNotBlank() ->
                     Calibration.Basis.Reference(input.percent, input.reportedValue)
                 else -> return@map Row(counter, null)
@@ -228,7 +237,7 @@ class CalibrationState(
 
     private fun onFile(spec: CounterSpec): Int? {
         val model = selectedModel() ?: return null
-        return bundled[model.name]?.firstOrNull { it.addresses == spec.addresses }?.max
+        return bundled[model.name]?.firstOrNull { it.addresses == spec.addresses }?.knownMax
     }
 
     val measurements: List<Calibration.Measured>

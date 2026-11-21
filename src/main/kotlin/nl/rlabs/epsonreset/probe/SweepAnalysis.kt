@@ -12,7 +12,11 @@ import nl.rlabs.epsonreset.resources.sweep_why_plausible
 /** Turns a raw address sweep into something a person can act on. */
 object SweepAnalysis {
 
-    enum class Confidence { FAMILY, LIKELY, WEAK }
+    /**
+     * Best first. [CHANGED] outranks the rest because it is the only one that is an observation
+     * rather than an inference: the bytes moved while the printer used ink.
+     */
+    enum class Confidence { CHANGED, FAMILY, LIKELY, WEAK }
 
     data class Candidate(
         val addresses: List<Int>,
@@ -32,12 +36,52 @@ object SweepAnalysis {
         sweep: DeviceInspector.Sweep,
         siblings: List<PrinterModel> = emptyList(),
         specsFor: (PrinterModel) -> List<CounterSpec> = { emptyList() },
+        /**
+         * An earlier sweep of the same printer, taken before it printed or cleaned. Waste counters
+         * are the bytes that rise with ink use, so whatever moved between the two is the answer the
+         * other rankings can only guess at.
+         */
+        baseline: DeviceInspector.Sweep? = null,
     ): List<Candidate> {
         val values = sweep.values
         if (values.isEmpty()) return emptyList()
 
         val out = mutableListOf<Candidate>()
         val claimed = mutableSetOf<Int>()
+
+        // 0. What moved since the baseline.
+        if (baseline != null) {
+            val before = baseline.values
+            val moved = values.keys.sorted().filter { it in before && before[it] != values[it] }
+
+            for (address in moved) {
+                if (address in claimed) continue
+                // A count's low byte moves long before its high byte does, so the neighbour above
+                // belongs to it whether or not it changed — unless it is a limit byte.
+                val next = address + 1
+                val paired = next in values && next in before && next !in claimed && values[next] != LIMIT_BYTE
+                val addresses = if (paired) listOf(address, next) else listOf(address)
+
+                fun le(from: Map<Int, Int>) = addresses.withIndex().sumOf { (i, a) ->
+                    from.getValue(a).toLong() shl
+                        (8 * i)
+                }
+                val was = le(before)
+                val now = le(values)
+
+                claimed += addresses
+                out += Candidate(
+                    addresses = addresses,
+                    value = now,
+                    confidence = Confidence.CHANGED,
+                    why = if (now > was) {
+                        "rose from $was to $now between the two sweeps"
+                    } else {
+                        "changed from $was to $now between the two sweeps — it fell, so probably not a waste counter"
+                    },
+                )
+            }
+        }
 
         // 1. Family layouts, for the siblings whose addresses this printer actually answered.
         for (model in siblings) {

@@ -9,6 +9,8 @@ data class ModelCapability(
     val hasLimit: Boolean,
     val scope: ResetScope,
     val counterCount: Int,
+    /** A sibling's maximum stands in: a percentage can be shown, marked as an estimate. */
+    val hasEstimatedLimit: Boolean = false,
 ) {
     val name: String get() = model.name
 
@@ -58,6 +60,8 @@ data class CapabilitySummary(
     val platenOnly: Int,
     /** Models the layout data knows that the reset database doesn't, so they can't be selected. */
     val layoutOnly: Int,
+    /** Models with no maximum of their own that borrow an agreed one from measured siblings. */
+    val withEstimate: Int = 0,
 )
 
 object ModelCapabilities {
@@ -79,7 +83,8 @@ object ModelCapabilities {
                 specs.any { it.isUncertain || !it.isSingleValue } -> ValueSupport.UNCERTAIN
                 else -> ValueSupport.DECODED
             },
-            hasLimit = specs.any { (it.max ?: 0) > 0 },
+            hasLimit = specs.any { (it.knownMax ?: 0) > 0 },
+            hasEstimatedLimit = specs.any { it.isEstimated },
             scope = when {
                 !resettable -> ResetScope.NONE
                 model.isPlatenOnly -> ResetScope.PLATEN_ONLY
@@ -103,6 +108,7 @@ object ModelCapabilities {
             decoded = capabilities.count { it.values == ValueSupport.DECODED },
             uncertain = capabilities.count { it.values == ValueSupport.UNCERTAIN },
             withLimit = capabilities.count { it.hasLimit },
+            withEstimate = capabilities.count { !it.hasLimit && it.hasEstimatedLimit },
             platenOnly = capabilities.count { it.scope == ResetScope.PLATEN_ONLY },
             layoutOnly = specs?.modelNames?.count { it !in known } ?: 0,
         )

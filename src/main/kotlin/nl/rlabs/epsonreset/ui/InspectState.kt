@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import nl.rlabs.epsonreset.db.CounterSpec
 import nl.rlabs.epsonreset.db.PrinterDatabase
 import nl.rlabs.epsonreset.db.PrinterModel
+import nl.rlabs.epsonreset.device.DeviceMatcher
 import nl.rlabs.epsonreset.device.MatchedPrinter
 import nl.rlabs.epsonreset.i18n.Strings
 import nl.rlabs.epsonreset.i18n.UiText
@@ -18,8 +19,10 @@ import nl.rlabs.epsonreset.probe.DeviceInspector
 import nl.rlabs.epsonreset.probe.SweepAnalysis
 import nl.rlabs.epsonreset.protocol.Transport
 import nl.rlabs.epsonreset.resources.Res
+import nl.rlabs.epsonreset.resources.inspect_baseline_kept
 import nl.rlabs.epsonreset.resources.inspect_keys_answered
 import nl.rlabs.epsonreset.resources.inspect_many_keys
+import nl.rlabs.epsonreset.resources.inspect_neighbours_first
 import nl.rlabs.epsonreset.resources.inspect_no_address
 import nl.rlabs.epsonreset.resources.inspect_no_key_answered
 import nl.rlabs.epsonreset.resources.inspect_no_reply
@@ -60,6 +63,24 @@ class InspectState(
 
     var sweep by mutableStateOf<DeviceInspector.Sweep?>(null)
         private set
+
+    /**
+     * A sweep kept to compare the next one against. Sweep, keep it, print or clean, sweep again:
+     * the bytes that rose are the waste counters, observed rather than inferred.
+     */
+    var baseline by mutableStateOf<DeviceInspector.Sweep?>(null)
+        private set
+
+    val canKeepBaseline: Boolean get() = !inspecting && sweep?.answered?.let { it > 0 } == true && sweep != baseline
+
+    fun keepAsBaseline() {
+        baseline = sweep
+        info(Strings.get(Res.string.inspect_baseline_kept))
+    }
+
+    fun dropBaseline() {
+        baseline = null
+    }
 
     val candidates = mutableStateListOf<SweepAnalysis.Candidate>()
 
@@ -115,7 +136,14 @@ class InspectState(
             inspecting = true
             keys.clear()
             updateProgress(0f, Strings.get(Res.string.inspect_trying_keys))
-            info(Strings.get(Res.string.inspect_trying_keys_log, DeviceInspector.candidateKeys(db).size))
+            // A printer the database lacks still has a name, and its neighbours in name are the
+            // likeliest family: their keys go first.
+            val neighbours = DeviceMatcher.nearest(device.device.product, db)
+            val candidates = DeviceInspector.candidateKeys(db, neighbours.map { it.readKey })
+            info(Strings.get(Res.string.inspect_trying_keys_log, candidates.size))
+            if (neighbours.isNotEmpty()) {
+                info(Strings.get(Res.string.inspect_neighbours_first, neighbours.joinToString(", ") { it.name }))
+            }
 
             val results = withContext(io) {
                 openTransport(device, false).use { transport ->
@@ -123,6 +151,7 @@ class InspectState(
                         DeviceInspector.discoverKey(
                             transport = it,
                             db = db,
+                            keys = candidates,
                             listener = listener(),
                             isCancelled = isCancelled,
                         )
@@ -202,6 +231,8 @@ class InspectState(
                 sweep = result,
                 siblings = siblings,
                 specsFor = specsFor,
+                // Only a baseline taken with this key describes the same view of the EEPROM.
+                baseline = baseline?.takeIf { it.readKey == result.readKey },
             )
             candidates.clear()
             candidates.addAll(found)
