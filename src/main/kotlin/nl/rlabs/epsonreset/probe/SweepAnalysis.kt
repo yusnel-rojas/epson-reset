@@ -162,12 +162,30 @@ object SweepAnalysis {
         """.trimIndent()
     }
 
-    /** A report to attach to an issue. */
+    /**
+     * A report to attach to an issue, without the printer's serial: [serials] and the device's own
+     * are struck from the text, and from the sweep where the EEPROM spells them.
+     */
     fun report(
         device: DetectedPrinter?,
         sweep: DeviceInspector.Sweep,
         candidates: List<Candidate>,
         keyResults: List<DeviceInspector.KeyResult> = emptyList(),
+        serials: List<String> = emptyList(),
+    ): String {
+        val known = serials + listOfNotNull(device?.serial)
+        val struck = SerialRedaction.addresses(sweep.values, known)
+        // A candidate's value is its bytes, so one lying over the serial would give part of it back.
+        val shown = candidates.filter { candidate -> candidate.addresses.none { it in struck } }
+        return SerialRedaction.strike(reportText(device, sweep, shown, keyResults, struck), known)
+    }
+
+    private fun reportText(
+        device: DetectedPrinter?,
+        sweep: DeviceInspector.Sweep,
+        candidates: List<Candidate>,
+        keyResults: List<DeviceInspector.KeyResult>,
+        struck: Set<Int>,
     ): String = buildString {
         appendLine("# Epson waste counter probe")
         appendLine()
@@ -181,7 +199,6 @@ object SweepAnalysis {
             appendLine("- Product: `${device.displayName}`")
             device.manufacturer?.let { appendLine("- Manufacturer: `$it`") }
             appendLine("- USB PID: `${device.pidHex}`")
-            device.serial?.let { appendLine("- Serial: `$it`") }
         } else {
             appendLine("- (no device details captured)")
         }
@@ -220,14 +237,15 @@ object SweepAnalysis {
         appendLine("## Full sweep")
         appendLine()
         appendLine("${sweep.answered} of ${sweep.total} addresses answered.")
+        if (struck.isNotEmpty()) appendLine("`**` marks the printer's serial number, struck out.")
         appendLine()
         appendLine("```")
-        appendLine(dump(sweep))
+        appendLine(dump(sweep, struck))
         appendLine("```")
     }
 
-    /** 16-column dump of the sweep; `--` marks an address that did not answer. */
-    fun dump(sweep: DeviceInspector.Sweep): String {
+    /** 16-column dump of the sweep; `--` marks an address that did not answer, `**` one in [struck]. */
+    fun dump(sweep: DeviceInspector.Sweep, struck: Set<Int> = emptySet()): String {
         if (sweep.requested.isEmpty()) return "(nothing swept)"
         val lo = sweep.requested.min()
         val hi = sweep.requested.max()
@@ -241,6 +259,7 @@ object SweepAnalysis {
                     append(
                         when {
                             address !in sweep.requested -> "   "
+                            address in struck -> "** "
                             else -> sweep.values[address]?.let { "%02X ".format(it) } ?: "-- "
                         },
                     )

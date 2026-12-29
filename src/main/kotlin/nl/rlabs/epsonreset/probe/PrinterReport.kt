@@ -186,18 +186,10 @@ object PrinterReport {
      * where it actually turns up — in a descriptor dump, in an `@BDC ST2` trace — and that is text
      * this object did not write.
      */
-    private fun redact(context: Context, build: StringBuilder.() -> Unit): String {
-        var text = buildString(build)
-        for (serial in context.serials.map { it.trim() }.filter { it.length >= MIN_SERIAL }.distinct()) {
-            text = text.replace(serial, "[serial]")
-        }
-        return text
-    }
+    private fun redact(context: Context, build: StringBuilder.() -> Unit): String =
+        SerialRedaction.strike(buildString(build), context.serials)
 
     private val SERIAL_KEYS = setOf("SERN", "SN", "SERIALNUMBER")
-
-    /** Shorter than this and replacing it would chew through ordinary hex. */
-    private const val MIN_SERIAL = 6
 
     const val TEMPLATE = "printer-report.yml"
 

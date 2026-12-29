@@ -45,6 +45,7 @@ class InspectState(
     private val openTransport: (MatchedPrinter?, Boolean) -> Transport?,
     private val transportError: () -> String,
     private val specsFor: (PrinterModel) -> List<CounterSpec>,
+    private val knownSerials: () -> List<String> = { emptyList() },
     private val otherOperationRunning: () -> Boolean,
     private val resetCancellation: () -> Unit,
     private val isCancelled: () -> Boolean,
@@ -270,6 +271,7 @@ class InspectState(
             sweep = currentSweep,
             candidates = candidates,
             keyResults = keys.filter { it.answered },
+            serials = knownSerials(),
         )
     }
 

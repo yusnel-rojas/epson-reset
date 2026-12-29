@@ -5,7 +5,9 @@ import nl.rlabs.epsonreset.db.PrinterDatabase
 import nl.rlabs.epsonreset.device.DeviceMatcher
 import nl.rlabs.epsonreset.probe.DeviceInspector
 import nl.rlabs.epsonreset.probe.PrinterReport
+import nl.rlabs.epsonreset.probe.SerialRedaction
 import nl.rlabs.epsonreset.probe.SweepAnalysis
+import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.usb.UsbHolders
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -109,6 +111,55 @@ class PrinterReportTest {
         assertFalse(report.contains("X8HZ123456"))
         assertContains(report, "[serial]")
         assertContains(report, "ET-2820 Series")
+    }
+
+    @Test
+    fun `the serial is struck out of a packet dump, across the row break`() {
+        val packet = "@BDC ST2\r\n....X8HZ123456 tail".toByteArray(Charsets.ISO_8859_1)
+        val log = "12:00:01  [TRACE] [IN]  status\n${Executor.hexDump(packet)}\n12:00:02  [INFO] done"
+
+        val report = PrinterReport.report(base.copy(serials = listOf("X8HZ123456"), log = log))
+        val rows = report.lines().filter { " | " in it }
+
+        assertEquals(2, rows.size)
+        assertEquals(10, rows.sumOf { row -> row.substringBefore(" | ").split(' ').count { it == "**" } })
+        assertEquals("@BDC ST2......********** tail".length, rows.sumOf { it.substringAfter(" | ").length })
+        assertFalse(report.contains("58 38"))
+        assertFalse(rows.any { "X8" in it || "456" in it })
+        assertContains(report, "40 42 44 43 20 53 54 32")
+        assertContains(report, "[INFO] done")
+    }
+
+    @Test
+    fun `the serial is struck out of the EEPROM replies that spell it`() {
+        val serial = "X8HZ123456"
+        val log = serial.withIndex().joinToString("\n") { (i, char) ->
+            val reply = "@BDC PS\r\nEE:%04X%02X;".format(0x644 + i, char.code)
+            "12:00:01  [TRACE] [IN]  reply\n" + Executor.hexDump(reply.toByteArray(Charsets.ISO_8859_1))
+        }
+        val other = "12:00:02  [TRACE] [IN]  reply\n" + Executor.hexDump("EE:003058;".toByteArray())
+
+        val out = SerialRedaction.strike("$log\n$other", listOf(serial))
+
+        assertEquals(20, out.split(Regex("""[ \n]""")).count { it == "**" })
+        // The same value at an address outside the serial is a reading, and stays.
+        assertContains(out, "EE:003058;")
+    }
+
+    @Test
+    fun `a serial the descriptor half-encodes is struck in both spellings`() {
+        val out = SerialRedaction.strike(
+            "usb 515745523031323345\nstatus qwer012345",
+            listOf("515745523031323345"),
+        )
+        assertEquals("usb [serial]\nstatus [serial]", out)
+    }
+
+    @Test
+    fun `text without a known serial is left exactly as it was`() {
+        val log = "[IN]  reply\n${Executor.hexDump("EE:003058; ".toByteArray())}\n"
+        assertEquals(log, SerialRedaction.strike(log, listOf("X8HZ123456")))
+        assertEquals(log, SerialRedaction.strike(log, listOf(null, "", "EE:00")))
     }
 
     @Test

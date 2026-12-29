@@ -5,6 +5,8 @@ import nl.rlabs.epsonreset.db.CounterSpecs
 import nl.rlabs.epsonreset.db.PadGroup
 import nl.rlabs.epsonreset.db.PrinterDatabase
 import nl.rlabs.epsonreset.db.PrinterModel
+import nl.rlabs.epsonreset.device.DetectedPrinter
+import nl.rlabs.epsonreset.device.Link
 import nl.rlabs.epsonreset.probe.DeviceInspector
 import nl.rlabs.epsonreset.probe.SweepAnalysis
 import nl.rlabs.epsonreset.protocol.Executor
@@ -216,6 +218,43 @@ class InspectorTest {
         assertContains(report, "0x364A")
         assertContains(report, "ET-2825")
         assertContains(report, "Read-only")
+        assertContains(report, "0x30, 0x31")
+    }
+
+    @Test
+    fun `the report carries the serial neither as text nor in the sweep`() {
+        val serial = "X8HZ123456"
+        // Placed so the serial runs over a row break and has real readings either side.
+        val spelled = serial.withIndex().associate { (i, char) -> 0x64B + i to char.code }
+        val values = mapOf(0x30 to 0x19, 0x31 to 0x0F, 0x64A to 0x77, 0x655 to 0x66) + spelled
+        val sweep = sweepOf(values)
+        val overSerial = SweepAnalysis.Candidate(
+            listOf(0x64B, 0x64C),
+            0x3858,
+            SweepAnalysis.Confidence.WEAK,
+            "over the serial",
+        )
+
+        val report = SweepAnalysis.report(
+            device = DetectedPrinter(
+                link = Link.Network("192.0.2.1"),
+                product = "EPSON L3350 Series",
+                // As a USB descriptor spells it: hex, then the last two characters literally.
+                serial = "5838485A3132333456",
+            ),
+            sweep = sweep,
+            candidates = SweepAnalysis.candidates(sweep) + overSerial,
+            serials = listOf(serial),
+        )
+
+        assertFalse(report.contains(serial))
+        assertFalse(report.contains("5838485A"))
+        assertFalse(report.contains("over the serial"))
+        val rows = report.lines().filter { it.startsWith("0640") || it.startsWith("0650") }
+        assertEquals(10, rows.sumOf { row -> row.split(' ').count { it == "**" } })
+        assertContains(rows[0], "77 ** ** ** ** **")
+        assertContains(rows[1], "** ** ** ** ** 66")
+        assertContains(report, "EPSON L3350 Series")
         assertContains(report, "0x30, 0x31")
     }
 
