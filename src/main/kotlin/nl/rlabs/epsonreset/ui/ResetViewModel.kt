@@ -44,6 +44,7 @@ import nl.rlabs.epsonreset.net.PrinterMib
 import nl.rlabs.epsonreset.net.SavedPrinters
 import nl.rlabs.epsonreset.prefs.PreferencesStore
 import nl.rlabs.epsonreset.probe.PrinterReport
+import nl.rlabs.epsonreset.probe.SerialRedaction
 import nl.rlabs.epsonreset.profile.PrinterProfile
 import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
@@ -630,7 +631,8 @@ class ResetViewModel(
         updateCounterSpecs = { counterSpecs = it },
         specsFor = { specsFor(it) },
         profile = { profile },
-        exportLog = { exportLog() },
+        // Bound for a public issue, unlike the log panel's own Copy.
+        exportLog = { SerialRedaction.strike(exportLog(), knownSerials()) },
         info = { info(it) },
         good = { good(it) },
         warn = { warn(it) },
@@ -644,6 +646,7 @@ class ResetViewModel(
         openTransport = { device, isDry -> openTransport(device, isDry) },
         transportError = { transportError },
         specsFor = { specsFor(it) },
+        knownSerials = { knownSerials() },
         otherOperationRunning = {
             runState == RunState.Running ||
                 reading ||
@@ -2310,6 +2313,12 @@ class ResetViewModel(
         log.joinTo(this, "\n") { "${it.time}  [${it.level}] ${it.text}" }
     }
 
+    /** Every serial the log could be carrying: the other printers found are named in it too. */
+    private fun knownSerials(): List<String> =
+        (devices.map { it.device.serial } + selectedDevice?.device?.serial + lastTest?.serial + status?.serial)
+            .filterNotNull()
+            .distinct()
+
     /** Everything known about the selected printer and how far the app got with it. */
     fun printerReportContext(): PrinterReport.Context {
         val device = selectedDevice?.device
@@ -2352,7 +2361,7 @@ class ResetViewModel(
             reads = report?.readings.orEmpty().map { PrinterReport.Read(it.address, it.value) },
             readError = report?.error,
             simulated = readWasSimulated,
-            serials = listOfNotNull(device?.serial, device?.canonicalSerial, test?.serial, status?.serial),
+            serials = knownSerials(),
             log = exportLog(),
         )
     }
