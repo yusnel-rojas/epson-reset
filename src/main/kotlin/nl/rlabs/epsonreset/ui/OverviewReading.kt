@@ -6,6 +6,8 @@ import nl.rlabs.epsonreset.i18n.StatusText
 import nl.rlabs.epsonreset.i18n.UiText
 import nl.rlabs.epsonreset.i18n.counterName
 import nl.rlabs.epsonreset.net.PrinterMib
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Status
 import nl.rlabs.epsonreset.resources.Res
@@ -76,9 +78,11 @@ data class OverviewReading(
             counters: CounterReader.Report?,
             specs: List<CounterSpec>,
             counterUnavailableReason: UiText? = null,
+            /** How this printer's levels and errors are to be read; generic unless it has its own. */
+            profile: PrinterProfile = PrinterProfiles.generic,
         ): OverviewReading {
             val suppliesAvailable =
-                status?.inkLevels?.isNotEmpty() == true ||
+                profile.ink.fromStatus(status).isNotEmpty() ||
                     printerMib?.supplies?.isNotEmpty() == true
             val countersAvailable = counters?.answered?.let { it > 0 } == true
 
@@ -139,7 +143,7 @@ data class OverviewReading(
                         },
                     ),
                 ),
-                alerts = alerts(status, printerMib, counters, specs),
+                alerts = alerts(status, printerMib, counters, specs, profile),
             )
         }
 
@@ -148,17 +152,18 @@ data class OverviewReading(
             printerMib: PrinterMib.Reading?,
             counters: CounterReader.Report?,
             specs: List<CounterSpec>,
+            profile: PrinterProfile,
         ): List<OverviewAlert> = buildList {
             status?.errorCode?.let { code ->
                 add(
                     OverviewAlert(
                         severity = OverviewAlert.Severity.ERROR,
                         title = UiText.of(Res.string.overview_alert_error_title),
-                        detail = UiText.of(Res.string.overview_alert_error_detail, StatusText.error(code)),
+                        detail = UiText.of(Res.string.overview_alert_error_detail, profile.errors.describe(code)),
                     ),
                 )
             }
-            status?.let(StatusText::busy)?.let { reason ->
+            status?.let(profile.errors::busy)?.let { reason ->
                 add(
                     OverviewAlert(
                         OverviewAlert.Severity.ATTENTION,
@@ -167,19 +172,19 @@ data class OverviewReading(
                     ),
                 )
             }
-            status?.inkLevels.orEmpty().filter { it.isLow }.forEach { ink ->
+            profile.ink.fromStatus(status).filter(profile.ink::isLow).forEach { ink ->
                 add(
                     OverviewAlert(
                         OverviewAlert.Severity.ATTENTION,
-                        UiText.of(Res.string.overview_alert_ink_low_title, StatusText.inkColour(ink)),
+                        UiText.of(Res.string.overview_alert_ink_low_title, profile.ink.colourName(ink)),
                         UiText.of(Res.string.overview_alert_ink_low_detail, ink.percent),
                     ),
                 )
             }
 
-            val statusHasInk = status?.inkLevels?.isNotEmpty() == true
+            val statusHasInk = profile.ink.fromStatus(status).isNotEmpty()
             printerMib?.supplies.orEmpty()
-                .filter { it.isWarn && (!statusHasInk || !it.isInkConsumable) }
+                .filter { profile.warns(it) && (!statusHasInk || !it.isInkConsumable) }
                 .forEach { supply ->
                     val name = supply.description.takeIf { it.isNotBlank() }?.let { UiText.raw(it) }
                         ?: supply.typeLabel
@@ -204,7 +209,7 @@ data class OverviewReading(
             // row here while the headline above it said "No reported warnings" — and 90..99% is
             // the whole window this app exists to catch, because at 100% the printer has stopped.
             counters?.let { report ->
-                CounterReader.decode(report.readings, specs).forEach { counter ->
+                profile.pads.decode(report.readings, specs).forEach { counter ->
                     val value = counter.value ?: return@forEach
                     val maximum = counter.spec.max?.takeIf { it > 0 } ?: return@forEach
                     val percent = counter.percent ?: return@forEach

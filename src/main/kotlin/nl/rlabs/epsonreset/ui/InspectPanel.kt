@@ -29,11 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nl.rlabs.epsonreset.probe.SweepAnalysis
 import nl.rlabs.epsonreset.resources.Res
+import nl.rlabs.epsonreset.resources.inspect_baseline_held
+import nl.rlabs.epsonreset.resources.inspect_baseline_hint
 import nl.rlabs.epsonreset.resources.inspect_bytes
 import nl.rlabs.epsonreset.resources.inspect_cancel
 import nl.rlabs.epsonreset.resources.inspect_copy_overlay
 import nl.rlabs.epsonreset.resources.inspect_copy_report
 import nl.rlabs.epsonreset.resources.inspect_intro
+import nl.rlabs.epsonreset.resources.inspect_keep_baseline
 import nl.rlabs.epsonreset.resources.inspect_like_models
 import nl.rlabs.epsonreset.resources.inspect_model_name
 import nl.rlabs.epsonreset.resources.inspect_no_known_key
@@ -152,6 +155,27 @@ fun InspectPanel(vm: ResetViewModel, modifier: Modifier = Modifier) {
                 RangeChoice("256", 0xFF, inspect)
                 RangeChoice("512", 0x1FF, inspect)
                 RangeChoice("2048", 0x7FF, inspect)
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { inspect.keepAsBaseline() },
+                    enabled = inspect.canKeepBaseline,
+                ) { Text(stringResource(Res.string.inspect_keep_baseline)) }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    stringResource(
+                        if (inspect.baseline == null) {
+                            Res.string.inspect_baseline_hint
+                        } else {
+                            Res.string.inspect_baseline_held
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusColors.muted,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             inspect.sweep?.let { sweep ->
@@ -323,6 +347,7 @@ private fun KeyRow(key: String, detail: String, selected: Boolean, onClick: () -
 @Composable
 private fun CandidateRow(candidate: SweepAnalysis.Candidate) {
     val colour = when (candidate.confidence) {
+        SweepAnalysis.Confidence.CHANGED -> StatusColors.good
         SweepAnalysis.Confidence.FAMILY -> StatusColors.good
         SweepAnalysis.Confidence.LIKELY -> StatusColors.warn
         SweepAnalysis.Confidence.WEAK -> StatusColors.muted

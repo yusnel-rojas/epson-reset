@@ -79,6 +79,10 @@ and resets need USB. An ET-2825 on firmware 05.24 does this; see
 Inspect tab probes an unknown printer read-only to work out its layout —
 [Printers not in the database](inspect.md).
 
+**Every read comes back empty on Linux.** `ipp-usb` holds the printer's USB interface for as long as
+it is plugged in, and stopping CUPS does not release it. The app says so when it sees the daemon
+running: `sudo systemctl stop ipp-usb`, replug the printer, read again.
+
 ## It reads but the numbers look wrong
 
 **No percentage, just a count.** Normal. Upstream defines a maximum for 6 of 626 counters, so most
@@ -115,6 +119,12 @@ can touch before you write.
 first write — [Backup and recovery](backup-and-restore.md).
 
 ## Reporting it
+
+**Report a problem**, beside Copy in the log panel, opens a prefilled issue and puts the same report
+on the clipboard: what the printer calls itself, what the app took it for (and the nearest names in
+the database when it matched nothing), how far the connection got, the raw status block, every
+address read and whether it answered, then the log. The serial number is struck out. Nothing is
+sent until you submit the form.
 
 The log panel at the bottom of the window is the bug report. **Copy** puts the whole log on the
 clipboard, packet trace included — the trace is copied whether or not **Show packet trace** is

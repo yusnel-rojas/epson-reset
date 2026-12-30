@@ -20,7 +20,15 @@
     "",
     "Entries come from the app's Calibrate percentages card (db/Calibration.kt derives the maximum",
     "and the range) and are merged with tools/apply_calibration.py, which checks them against the",
-    "layouts. A user overlay (counters-overlay.json) still wins over anything here."
+    "layouts. A user overlay (counters-overlay.json) still wins over anything here.",
+    "",
+    "\"bounds\" beside or instead of \"maxima\" records a reading that is NOT a maximum: a value the",
+    "counter was seen to hold, so the limit is at least that. They cost nothing to keep and are what",
+    "stops a sibling's maximum being offered as an estimate when a unit has already read past it.",
+    "",
+    "Estimates are never written here. Where two or more entries on models with the same layout and",
+    "read key agree on a maximum, the app offers it to their unmeasured siblings marked as a guess",
+    "(CounterSpecs.applyEstimates); python3 tools/apply_calibration.py --report shows what agrees."
   ],
   "calibrations": [
     {
@@ -44,6 +52,9 @@
           "observed": { "value": 6346, "at": "service required" },
           "range": [6346, 6346]
         }
+      ],
+      "bounds": [
+        { "addr": [50, 51], "atLeast": 2732, "observed": "read at the same moment (issue #12); not known to be the counter that stopped the printer" }
       ]
     },
     {
@@ -57,6 +68,9 @@
           "observed": { "value": 12480, "at": "service required" },
           "range": [12480, 12480]
         }
+      ],
+      "bounds": [
+        { "addr": [30, 31], "atLeast": 5416, "observed": "read at the same moment (issue #14); not known to be the counter that stopped the printer" }
       ]
     },
     {
@@ -69,6 +83,32 @@
           "max": 6346,
           "observed": { "value": 6346, "at": "service required" },
           "range": [6346, 6346]
+        }
+      ],
+      "bounds": [
+        { "addr": [252, 253], "atLeast": 350, "observed": "read at the same moment (issue #15); far below the 1300 measured on the ET-2820, so not at its limit" }
+      ]
+    },
+    {
+      "models": ["L3250"],
+      "measured": "L3250, 2026-11-06",
+      "note": "Issue #19. Filed as service required, but addr 48, 49 read 5371 where three siblings stopped at 6346, so that counter was not the one at its limit. Recorded as readings this model has reached, not as maxima. Addr 50, 51 read exactly 2732 here and on the L3150 (#12): two units agreeing to the digit suggests a counter that stops counting at 2732, against the 3400 derived for the ET-2820 from a 1.76% reference. Unresolved.",
+      "bounds": [
+        { "addr": [48, 49], "atLeast": 5371, "observed": "issue #19" },
+        { "addr": [50, 51], "atLeast": 2732, "observed": "issue #19" },
+        { "addr": [252, 253], "atLeast": 1130, "observed": "issue #19" }
+      ]
+    },
+    {
+      "models": ["L120"],
+      "measured": "L120, 2026-11-04",
+      "note": "Measured on one unit (issue #18). Deliberately not extended to the models sharing this EEPROM layout: a shared layout does not prove identical pad capacity. The same submission's figure for addr 28, 29, 46 was not taken: upstream marks that group a guess and it mixes a limit byte in with the count.",
+      "maxima": [
+        {
+          "addr": [24, 25],
+          "max": 6207,
+          "observed": { "value": 6207, "at": "service required" },
+          "range": [6207, 6207]
         }
       ]
     }

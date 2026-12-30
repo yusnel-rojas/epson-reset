@@ -143,7 +143,10 @@ object CounterReader {
         // Total silence is what a firmware that validates the read key does on the wrong one, so
         // point at key discovery rather than leave a column of identical failures to interpret.
         if (readings.isNotEmpty() && readings.all { it.error == SILENT }) {
-            return Report(model.name, readings, SILENCE_EXPLANATION)
+            // A held interface is the likelier cause where one is detectable, and it comes first: it
+            // is the one the user can fix without another tab.
+            val held = nl.rlabs.epsonreset.usb.UsbHolders.advice()
+            return Report(model.name, readings, listOfNotNull(held, SILENCE_EXPLANATION).joinToString(" "))
         }
 
         return Report(model.name, readings)

@@ -4,6 +4,8 @@ import nl.rlabs.epsonreset.db.PrinterModel
 import nl.rlabs.epsonreset.i18n.UiText
 import nl.rlabs.epsonreset.net.EpsonMib
 import nl.rlabs.epsonreset.net.SnmpTransport
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.DeviceId
 import nl.rlabs.epsonreset.protocol.Executor
@@ -87,10 +89,11 @@ object ConnectionTest {
     /** Opens, asks, and closes. */
     fun run(printer: DetectedPrinter, model: PrinterModel? = null): Result {
         val link = printer.link
-        return if (link is Link.Network) overNetwork(link, model) else overUsb(printer)
+        val profile = PrinterProfiles.resolve(model?.name, printer.product)
+        return if (link is Link.Network) overNetwork(link, model, profile) else overUsb(printer, profile)
     }
 
-    private fun overNetwork(link: Link.Network, model: PrinterModel?): Result {
+    private fun overNetwork(link: Link.Network, model: PrinterModel?, profile: PrinterProfile): Result {
         val opened = SnmpTransport.open(link, port = link.port)
         if (opened is SnmpTransport.OpenResult.Failed) {
             return Result(
@@ -114,7 +117,7 @@ object ConnectionTest {
         }
         val reportedModel = SnmpTransport.string(host, EpsonMib.MODEL, port = port)
         val firmware = SnmpTransport.string(host, EpsonMib.FIRMWARE, port = port)
-        val status = SnmpTransport.bytes(host, EpsonMib.STATUS, port = port)?.let { Status.parse(it) }
+        val status = SnmpTransport.bytes(host, EpsonMib.STATUS, port = port)?.let { profile.errors.parseStatus(it) }
 
         val answered = identity != null || status != null
         if (!answered) {
@@ -134,7 +137,7 @@ object ConnectionTest {
         val address = model?.padGroups?.firstOrNull()?.addresses?.firstOrNull()
 
         if (model != null && address != null) {
-            transport.send(SequenceGenerator.readPacket(model.readKey, address))
+            transport.send(profile.reset.readPacket(model, address))
             val reply = transport.drain()
             if (CounterReader.parseReplies(reply).any { it.first == address }) reach = Reach.COUNTERS
         }
@@ -152,7 +155,7 @@ object ConnectionTest {
         )
     }
 
-    private fun overUsb(printer: DetectedPrinter): Result {
+    private fun overUsb(printer: DetectedPrinter, profile: PrinterProfile): Result {
         val opened = PrinterTransports.open(printer)
         if (opened is PrinterTransports.OpenResult.Failed) {
             return Result(
@@ -178,7 +181,7 @@ object ConnectionTest {
                 opened = true,
                 identity = identity,
                 answered = channelOpened,
-                status = if (channelOpened) CounterReader.readStatus(channel) else null,
+                status = if (channelOpened) profile.errors.readStatus(channel) else null,
                 reach = if (channelOpened) Reach.COUNTERS else Reach.NONE,
             )
         }

@@ -78,7 +78,7 @@ class CalibrationTest {
      */
     @Test
     fun `service required pins the maximum exactly`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
 
         assertEquals(6346, measured.max)
         assertEquals(6346..6346, measured.range)
@@ -102,7 +102,7 @@ class CalibrationTest {
 
         // 0 is 0% of every maximum there is.
         assertIs<Calibration.Outcome.Rejected>(
-            Calibration.measure(spec, 0, Calibration.Basis.ServiceRequired),
+            Calibration.measure(spec, 0, Calibration.Basis.ServiceRequired()),
         )
         assertIs<Calibration.Outcome.Rejected>(
             Calibration.measure(spec, 3865, Calibration.Basis.Reference("0")),
@@ -111,7 +111,7 @@ class CalibrationTest {
             Calibration.measure(spec, 3865, Calibration.Basis.Reference("about sixty")),
         )
         assertIs<Calibration.Outcome.Rejected>(
-            Calibration.measure(spec, null, Calibration.Basis.ServiceRequired),
+            Calibration.measure(spec, null, Calibration.Basis.ServiceRequired()),
         )
     }
 
@@ -146,13 +146,13 @@ class CalibrationTest {
      */
     @Test
     fun `a lone byte sitting at the limit marker is flagged`() {
-        val marker = measure(et2820(listOf(47)), 94, Calibration.Basis.ServiceRequired)
+        val marker = measure(et2820(listOf(47)), 94, Calibration.Basis.ServiceRequired())
         assertTrue(marker.looksLikeLimitByte)
         assertEquals(94, marker.max)
 
-        assertFalse(measure(et2820(listOf(47)), 93, Calibration.Basis.ServiceRequired).looksLikeLimitByte)
+        assertFalse(measure(et2820(listOf(47)), 93, Calibration.Basis.ServiceRequired()).looksLikeLimitByte)
         // A multi-byte counter that decodes to 94 is a count, not a marker byte.
-        assertFalse(measure(et2820(listOf(48, 49)), 94, Calibration.Basis.ServiceRequired).looksLikeLimitByte)
+        assertFalse(measure(et2820(listOf(48, 49)), 94, Calibration.Basis.ServiceRequired()).looksLikeLimitByte)
 
         assertContains(
             Calibration.report(Calibration.Context(model = "ET-2825"), listOf(marker)),
@@ -166,7 +166,7 @@ class CalibrationTest {
         val wide = et2820(listOf(28, 52, 53, 54, 55, 255))
 
         assertIs<Calibration.Outcome.Rejected>(
-            Calibration.measure(wide, 3865, Calibration.Basis.ServiceRequired),
+            Calibration.measure(wide, 3865, Calibration.Basis.ServiceRequired()),
         )
     }
 
@@ -180,7 +180,7 @@ class CalibrationTest {
 
         assertEquals(
             Calibration.Agreement.FILLS_A_GAP,
-            measure(uncalibrated, 100, Calibration.Basis.ServiceRequired).agreement,
+            measure(uncalibrated, 100, Calibration.Basis.ServiceRequired()).agreement,
         )
         assertEquals(
             Calibration.Agreement.CONFIRMS,
@@ -261,7 +261,7 @@ class CalibrationTest {
 
     @Test
     fun `a service-required entry records what it was observed at`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val entry = Calibration.entryJson("ET-2825", listOf(measured))
 
         assertTrue(entry.contains(""""at": "service required""""), entry)
@@ -270,7 +270,7 @@ class CalibrationTest {
 
     @Test
     fun `the session apply goes through the same layering the bundled file uses`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val entry = Calibration.entryJson("ET-2825", listOf(measured))
 
         val applied = bundled.withCalibration(Calibration.asCalibrationsFile(entry))
@@ -299,7 +299,7 @@ class CalibrationTest {
 
     @Test
     fun `the report carries the measurement and never the serial`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(
                 model = "ET-2825",
@@ -331,7 +331,7 @@ class CalibrationTest {
     /** A maximum belongs to one SKU, and 120 models share the ET-2820's layout. */
     @Test
     fun `the report says which unit this was and how big the group around it is`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(
                 model = "ET-2825",
@@ -351,7 +351,7 @@ class CalibrationTest {
     /** Overriding the firmware's own answer is allowed, and has to be visible to a maintainer. */
     @Test
     fun `filing against a different model than the printer reported is flagged`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(model = "ET-2821", identifiedAs = "ET-2825"),
             listOf(measured),
@@ -367,7 +367,7 @@ class CalibrationTest {
      */
     @Test
     fun `a unit confirmed by hand is reported as the contributor's answer, not the firmware's`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(
                 model = "L3100",
@@ -389,7 +389,7 @@ class CalibrationTest {
      */
     @Test
     fun `the report names the channel the identification came from`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(
                 model = "ET-2825",
@@ -408,7 +408,7 @@ class CalibrationTest {
     /** Both facts survive together: what was confirmed, and that something else was filed. */
     @Test
     fun `filing against something other than the confirmed unit keeps both on the report`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(
             Calibration.Context(
                 model = "L3101",
@@ -424,7 +424,7 @@ class CalibrationTest {
 
     @Test
     fun `the entry's note counts the siblings it is deliberately not claiming`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val entry = Calibration.entryJson("ET-2825", listOf(measured), sharedLayout = 120)
 
         assertContains(entry, "other 119 models sharing this EEPROM layout")
@@ -433,7 +433,7 @@ class CalibrationTest {
     /** A counter with nothing on file has to say so, rather than leaving a blank to interpret. */
     @Test
     fun `the report names a missing maximum as missing`() {
-        val measured = measure(et2820(listOf(47)), 100, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(47)), 100, Calibration.Basis.ServiceRequired())
         val report = Calibration.report(Calibration.Context(model = "ET-2825"), listOf(measured))
 
         assertContains(report, "— none")
@@ -444,7 +444,7 @@ class CalibrationTest {
 
     @Test
     fun `a normal submission arrives prefilled`() {
-        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired)
+        val measured = measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired())
         val entry = Calibration.entryJson("ET-2825", listOf(measured))
         val evidence = Calibration.report(Calibration.Context(model = "ET-2825"), listOf(measured))
 
@@ -480,7 +480,7 @@ class CalibrationTest {
         // The overlay put 6346 on this counter; the project ships none for it.
         val overlaid = CounterSpec(listOf(48, 49), "Waste counter", max = 6346)
         val measured = assertIs<Calibration.Outcome.Ok>(
-            Calibration.measure(overlaid, 6346, Calibration.Basis.ServiceRequired, onFile = null),
+            Calibration.measure(overlaid, 6346, Calibration.Basis.ServiceRequired(), onFile = null),
         ).measured
 
         assertNull(measured.existingMax)
@@ -490,7 +490,7 @@ class CalibrationTest {
     @Test
     fun `the report carries the log, and drops it first when the URL is too long`() {
         val spec = et2820(listOf(48, 49))
-        val measured = listOf(measure(spec, 6346, Calibration.Basis.ServiceRequired))
+        val measured = listOf(measure(spec, 6346, Calibration.Basis.ServiceRequired()))
         val context = Calibration.Context(
             model = "ET-2820",
             log = "12:00  [WARN] Printer error: waste ink full, code 0x10",
@@ -507,5 +507,114 @@ class CalibrationTest {
         val submission = Calibration.submission("ET-2820", "{}", long, bare)
         assertTrue(submission.prefilled)
         assertFalse(submission.url.contains("xxxx"), "the oversized log is shed, the report kept")
+    }
+
+    /**
+     * Issue #18: the L120's addr 28, 29, 46 was filed as a maximum of 6825558 — two count bytes and
+     * a limit byte read as one integer.
+     */
+    @Test
+    fun `a group upstream marks a guess or that holds a limit byte is not a counter to calibrate`() {
+        val guess = CounterSpec(listOf(28, 29, 46), "Waste counters (?)", resetValues = listOf(0, 0, 94))
+        val mixed = CounterSpec(listOf(28, 29, 46), "Waste counter", resetValues = listOf(0, 0, 94))
+
+        for (spec in listOf(guess, mixed)) {
+            assertIs<Calibration.Outcome.Rejected>(
+                Calibration.measure(spec, 6825558, Calibration.Basis.ServiceRequired(confirmed = true)),
+            )
+        }
+    }
+
+    @Test
+    fun `the entry records whether the printer itself reported waste ink full`() {
+        val spec = et2820(listOf(48, 49))
+
+        val confirmed = measure(spec, 6346, Calibration.Basis.ServiceRequired(confirmed = true))
+        val claimed = measure(spec, 6346, Calibration.Basis.ServiceRequired(confirmed = false))
+
+        assertContains(Calibration.entryJson("ET-2820", listOf(confirmed)), "\"status\": \"0x10\"")
+        assertContains(Calibration.entryJson("ET-2820", listOf(claimed)), "\"status\": \"unconfirmed\"")
+
+        val report = Calibration.report(Calibration.Context(model = "ET-2820"), listOf(claimed), withLog = false)
+        assertContains(report, "did not report waste ink full")
+    }
+
+    /** One counter stops the printer; the report must not let three be merged as three maxima. */
+    @Test
+    fun `several counters claimed at their limit at once are called out`() {
+        val both = listOf(
+            measure(et2820(listOf(48, 49)), 6346, Calibration.Basis.ServiceRequired(confirmed = true)),
+            measure(et2820(listOf(50, 51)), 2732, Calibration.Basis.ServiceRequired(confirmed = true)),
+        )
+
+        assertContains(
+            Calibration.report(Calibration.Context(model = "ET-2820"), both, withLog = false),
+            "2 counters are claimed at their limit at once",
+        )
+    }
+
+    // ---------------------------------------------------------------- estimates
+
+    @Test
+    fun `an unmeasured sibling borrows a maximum two measured models agree on, marked as a guess`() {
+        // The L3210 shares the ET-2820's and ET-2870's layout and read key; nobody has measured it.
+        val main = assertNotNull(bundled["L3210"]?.firstOrNull { it.addresses == listOf(48, 49) })
+
+        assertEquals(6346, main.max)
+        assertTrue(main.isEstimated)
+        assertNull(main.knownMax, "an estimate must never read as a figure on file")
+        assertEquals(listOf("ET-2820", "ET-2870"), main.estimatedFrom)
+
+        // One measurement is not agreement: addr 50, 51 rests on the ET-2820 alone.
+        assertNull(bundled["L3210"]?.firstOrNull { it.addresses == listOf(50, 51) }?.max)
+    }
+
+    @Test
+    fun `a measured model keeps its own figure and is not an estimate`() {
+        assertFalse(et2820(listOf(48, 49)).isEstimated)
+        assertEquals(6346, et2820(listOf(48, 49)).knownMax)
+    }
+
+    /** The L3150 has a different layout and read key, so its 6346 lends nothing and borrows nothing. */
+    @Test
+    fun `agreement does not cross a layout or a read key`() {
+        val sibling = assertNotNull(bundled["L3110"]?.firstOrNull { it.addresses == listOf(48, 49) })
+        assertNull(sibling.max)
+    }
+
+    @Test
+    fun `a reading recorded as a bound is a floor, not a maximum`() {
+        val main = assertNotNull(bundled["L3250"]?.firstOrNull { it.addresses == listOf(48, 49) })
+
+        assertEquals(5371, main.lowerBound)
+        assertTrue(main.isEstimated, "5371 sits under the agreed 6346, so the estimate stands")
+    }
+
+    @Test
+    fun `a reading past the agreed maximum withdraws the estimate`() {
+        val data = """
+            {
+              "groups": [{ "models": ["A", "B", "C", "D"], "counters": [{ "addr": [48, 49], "desc": "Waste counter" }] }],
+              "models": { "A": { "rkey": 1 }, "B": { "rkey": 1 }, "C": { "rkey": 1 }, "D": { "rkey": 2 } },
+              "calibrations": [
+                { "models": ["A"], "maxima": [{ "addr": [48, 49], "max": 100 }] },
+                { "models": ["B"], "maxima": [{ "addr": [48, 49], "max": 100 }] }%s
+              ]
+            }
+        """.trimIndent()
+
+        fun load(extra: String): Map<String, List<CounterSpec>> {
+            val text = data.format(extra)
+            return LinkedHashMap(CounterSpecs.parseGroups(text)).also { CounterSpecs.applyCalibrations(it, text) }
+        }
+
+        val agreed = load("")
+        assertEquals(100, agreed.getValue("c").single().max)
+        assertTrue(agreed.getValue("c").single().isEstimated)
+        assertNull(agreed.getValue("d").single().max, "same layout, different read key")
+
+        val contradicted = load(""", { "models": ["C"], "bounds": [{ "addr": [48, 49], "atLeast": 120 }] }""")
+        assertNull(contradicted.getValue("c").single().max)
+        assertEquals(120, contradicted.getValue("c").single().lowerBound)
     }
 }

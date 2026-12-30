@@ -12,8 +12,11 @@ object Calibration {
      */
     sealed interface Basis {
 
-        /** The printer is declaring the pad at end of life *right now*. */
-        data object ServiceRequired : Basis
+        /**
+         * The printer is declaring the pad at end of life *right now*. [confirmed] is whether its
+         * own status block said so (error 0x10) or only the contributor did.
+         */
+        data class ServiceRequired(val confirmed: Boolean = false) : Basis
 
         /**
          * Another tool reported a percentage for this same reading, so `max = value /
@@ -74,7 +77,12 @@ object Calibration {
 
         val basisLabel: String
             get() = when (basis) {
-                Basis.ServiceRequired -> "printer declared service required"
+                is Basis.ServiceRequired ->
+                    if (basis.confirmed) {
+                        "printer reported waste ink full (0x10)"
+                    } else {
+                        "contributor says service required; the status block did not"
+                    }
                 is Basis.Reference -> buildString {
                     append("reference tool reported ${basis.percent}%")
                     basis.reportedValue.trim().takeIf { it.isNotEmpty() }
@@ -95,10 +103,18 @@ object Calibration {
      * maximum the project already ships — not one this contributor layered on with their own
      * overlay or "apply to session", which would let a unit confirm itself.
      */
-    fun measure(spec: CounterSpec, value: Long?, basis: Basis, onFile: Int? = spec.max): Outcome {
+    fun measure(spec: CounterSpec, value: Long?, basis: Basis, onFile: Int? = spec.knownMax): Outcome {
         if (!spec.isSingleValue) {
             return Outcome.Rejected(
                 "this group is wider than one integer, so it has no single maximum to measure",
+            )
+        }
+        // The L120's addr 28, 29, 46 arrived as a "maximum" of 6825558: two count bytes and a limit
+        // byte read as one integer. Upstream marks such groups a guess, and they are.
+        if (spec.isUncertain || spec.mixesLimitByte) {
+            return Outcome.Rejected(
+                "upstream marks this group a guess, or it mixes a limit byte in with the count, so " +
+                    "the number it decodes to is not one counter's value",
             )
         }
         if (value == null) return Outcome.Rejected("this counter did not decode to a value")
@@ -107,7 +123,7 @@ object Calibration {
 
         return when (basis) {
             // The counter reached the limit, so it is the limit. One integer, no window.
-            Basis.ServiceRequired -> accept(spec, value, basis, value..value, onFile)
+            is Basis.ServiceRequired -> accept(spec, value, basis, value..value, onFile)
 
             is Basis.Reference -> {
                 // A percentage is only about this counter if the tool that printed it was reading
@@ -269,7 +285,8 @@ object Calibration {
 
     /** How the observation is recorded alongside the maximum. */
     private fun observedBasis(basis: Basis): String = when (basis) {
-        Basis.ServiceRequired -> """"at": "service required""""
+        is Basis.ServiceRequired ->
+            """"at": "service required", "status": "${if (basis.confirmed) "0x10" else "unconfirmed"}""""
         is Basis.Reference -> """"percent": ${basis.percent.trim().removeSuffix("%").trim().replace(',', '.')}"""
     }
 
@@ -281,7 +298,7 @@ object Calibration {
         val byAddress = measured.associate { it.addresses to it.max }
 
         val counters = specs.joinToString(",\n") { spec ->
-            val max = byAddress[spec.addresses] ?: spec.max
+            val max = byAddress[spec.addresses] ?: spec.knownMax
             val fields = buildString {
                 append("""{ "addr": [${spec.addresses.joinToString(", ")}], """)
                 append(""""desc": "${escape(spec.description)}"""")
@@ -455,11 +472,25 @@ object Calibration {
             appendLine()
         }
 
-        if (measured.any { it.basis == Basis.ServiceRequired }) {
+        val serviceRequired = measured.filter { it.basis is Basis.ServiceRequired }
+        if (serviceRequired.isNotEmpty()) {
             appendLine("> A service-required measurement is the counter value at the moment the")
             appendLine("> printer declared the pad full, so it needs no reference tool. It is exact")
             appendLine("> to within the last job's increment.")
             appendLine()
+            if (serviceRequired.any { !(it.basis as Basis.ServiceRequired).confirmed }) {
+                appendLine("> **The status block did not report waste ink full (0x10)** when this was")
+                appendLine("> read, so service required is the contributor's word here. Treat the")
+                appendLine("> figure as a lower bound until a second unit agrees.")
+                appendLine()
+            }
+            if (serviceRequired.size > 1) {
+                appendLine("> ${serviceRequired.size} counters are claimed at their limit at once. One counter")
+                appendLine("> reaching its limit stops the printer; the others were only wherever they")
+                appendLine("> happened to be, unless they had already stopped counting at their own")
+                appendLine("> limit. Merge the one that tripped and record the rest as `bounds`.")
+                appendLine()
+            }
         }
 
         // Read off the same status block as the serial and the state, and free to include. A pad

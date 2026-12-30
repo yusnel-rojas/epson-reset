@@ -59,7 +59,7 @@ internal fun CounterDetailsContent(vm: ResetViewModel) {
         val report = vm.readReport?.takeIf { !vm.readWasSimulated }
             ?: vm.overviewReading?.counters
             ?: CounterReader.layout(model, vm.specsFor(model))
-        val counters = CounterReader.decode(report.readings, vm.specsFor(model))
+        val counters = vm.profile.pads.decode(report.readings, vm.specsFor(model))
 
         Spacer(Modifier.height(12.dp))
         CounterOverview(
@@ -67,6 +67,7 @@ internal fun CounterDetailsContent(vm: ResetViewModel) {
             report = report,
             plan = WritePlan.None,
             simulated = false,
+            pads = vm.profile.pads,
             onCalibrate = if (report.answered > 0 && !vm.reading) vm.calibration::open else null,
         )
         CalibrationDialog(vm)

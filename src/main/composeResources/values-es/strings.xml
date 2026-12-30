@@ -516,7 +516,7 @@
     <string name="matrix_loading">Cargando la base de datos…</string>
     <string name="matrix_no_match">Ningún modelo coincide.</string>
     <string name="matrix_title">Capacidades por modelo</string>
-    <string name="matrix_summary">%1$s de %2$s modelos se pueden reiniciar · %3$s decodifican a valores reales, %4$s en parte · %5$s son solo de rodillo · %6$s conocen un límite</string>
+    <string name="matrix_summary">%1$s de %2$s modelos se pueden reiniciar · %3$s decodifican a valores reales, %4$s en parte · %5$s son solo de rodillo · %6$s conocen un límite, %7$s más lo estiman a partir de modelos hermanos medidos</string>
     <string name="matrix_search">Buscar modelos</string>
     <string name="matrix_shown">%1$s mostrados</string>
     <string name="matrix_head_reset">La base de datos tiene claves de escritura y direcciones de EEPROM para este modelo, así que los contadores de residuos se pueden poner a cero.</string>
@@ -635,6 +635,8 @@
     <string name="counters_detail_bytes_only">Bytes actuales; el valor completo del contador no estaba disponible.</string>
     <string name="counters_detail_percent">%1$s% del máximo medido</string>
     <string name="counters_detail_no_maximum">Máximo sin medir</string>
+    <string name="counters_detail_estimate">~%1$s% — máximo estimado a partir de %2$s, no medido en este modelo</string>
+    <string name="counters_detail_at_least">Máximo no medido; una impresora de este modelo ha leído %1$s</string>
     <string name="counters_other_bytes">Otros bytes de contador</string>
     <string name="counters_other_bytes_detail">Direcciones informadas sin una disposición de contador decodificada.</string>
     <string name="counters_measure_maximum">Medir un máximo…</string>
@@ -660,6 +662,7 @@
     <string name="inspect_other_operation">Ya hay una operación en curso con la impresora.</string>
     <string name="inspect_trying_keys">Probando claves de lectura…</string>
     <string name="inspect_trying_keys_log">Probando %1$s claves de lectura conocidas — solo lectura, no se escribe nada.</string>
+    <string name="inspect_neighbours_first">Esta impresora no está en la base de datos. Se prueban primero las claves de lectura de sus vecinos más cercanos por nombre: %1$s.</string>
     <string name="inspect_no_reply">Ninguna respuesta en absoluto — la impresora nunca abrió un canal D4. %1$s</string>
     <string name="inspect_no_key_answered">Ninguna de las claves de lectura conocidas produjo una lectura.</string>
     <string name="inspect_many_keys">Respondió más de una clave, así que este firmware probablemente no comprueba la clave de lectura. El resultado útil es el barrido, no la clave.</string>
@@ -696,6 +699,10 @@
     <string name="inspect_step_sweep_title">Barrer la EEPROM</string>
     <string name="inspect_step_sweep_blurb">Lee todas las direcciones del rango y muestra lo que devolvieron. Solo lectura: el comando de lectura no lleva clave de escritura, así que esto no puede alterar la impresora.</string>
     <string name="inspect_sweep_button">Barrer 0x0000–%1$s</string>
+    <string name="inspect_keep_baseline">Guardar como referencia</string>
+    <string name="inspect_baseline_hint">Para ver los contadores en lugar de adivinarlos: haz un barrido, guárdalo como referencia, imprime una página o limpia el cabezal y vuelve a barrer. Los bytes que hayan subido son los contadores de tinta residual.</string>
+    <string name="inspect_baseline_held">Referencia guardada. Haz que la impresora gaste algo de tinta — una página, una limpieza de cabezal — y vuelve a barrer; lo que haya cambiado aparece primero.</string>
+    <string name="inspect_baseline_kept">Este barrido queda como referencia. El siguiente barrido con la misma clave se compara con él.</string>
     <string name="inspect_sweep_answered">%1$s de %2$s direcciones respondieron</string>
     <string name="inspect_step_candidates_title">Contadores candidatos</string>
     <string name="inspect_step_candidates_blurb">Ordenados por aquello en lo que se apoya la conjetura. Una coincidencia de familia significa que un modelo que comparte su clave de lectura usa exactamente estas direcciones — eso es bastante más sólido que un patrón de bytes que simplemente parece una cuenta.</string>
@@ -885,6 +892,10 @@
     <string name="cal_source_selected">seleccionado en el destino</string>
     <string name="cal_no_maximum">Esta aplicación no tiene un máximo para este contador, así que no muestra ningún porcentaje. Eso es lo que falta.</string>
     <string name="cal_has_maximum">Esta aplicación tiene un máximo de %1$s, así que muestra %2$s%. Volver a medirlo sigue mereciendo la pena — esa cifra vino de una sola impresora.</string>
+    <string name="cal_has_estimate">Nadie ha medido este contador en este modelo. La aplicación toma prestado %1$s de %2$s, que comparten su disposición y su clave de lectura — una estimación, mostrada con ~. Medirlo aquí es lo que sustituye la estimación.</string>
+    <string name="cal_status_confirms">El bloque de estado de la impresora indica tinta residual llena (0x10), y el informe lo dirá.</string>
+    <string name="cal_status_silent">El bloque de estado de la impresora no indica tinta residual llena, así que esto se apoya en tu palabra y el informe lo dirá. Si marcas varios contadores, solo uno de ellos detuvo la impresora.</string>
+    <string name="cal_status_unknown">No se leyó ningún bloque de estado, así que el informe no incluye lo que la propia impresora dice sobre el servicio requerido.</string>
     <string name="cal_percent_label">Porcentaje que muestra otra herramienta</string>
     <string name="cal_percent_placeholder">60,90</string>
     <string name="cal_count_label">…y la cuenta que muestra</string>
@@ -1077,6 +1088,9 @@
     <string name="log_hide_trace">Ocultar la traza de paquetes</string>
     <string name="log_show_trace">Mostrar la traza de paquetes</string>
     <string name="log_copy">Copiar</string>
+    <string name="log_report">Informar de un problema</string>
+    <string name="report_opened">Se abrió un informe de impresora en el navegador y el informe completo está en el portapapeles. No se ha enviado nada: léelo, describe lo ocurrido y envíalo. El número de serie está tachado.</string>
+    <string name="report_no_browser">No se pudo abrir un navegador. El informe está en el portapapeles — preséntalo en %1$s</string>
     <string name="log_clear">Limpiar</string>
 
 </resources>

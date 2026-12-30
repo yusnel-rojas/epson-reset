@@ -136,6 +136,7 @@ private fun SummaryHeader(summary: CapabilitySummary) {
                 summary.uncertain,
                 summary.platenOnly,
                 summary.withLimit,
+                summary.withEstimate,
             ),
             style = MaterialTheme.typography.bodySmall,
             color = StatusColors.muted,

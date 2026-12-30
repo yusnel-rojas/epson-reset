@@ -149,6 +149,7 @@ internal fun MaintenanceResetSection(
                     plan = vm.writePlan,
                     simulated = vm.dryRun,
                     showError = false,
+                    pads = vm.profile.pads,
                 )
             }
         }

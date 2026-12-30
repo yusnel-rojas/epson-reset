@@ -1,0 +1,39 @@
+name: Triage calibration
+
+# Runs the checks a merge would against a calibration issue the moment it is opened, and says what
+# it is: new, a confirmation, a duplicate, a disagreement, or not an entry at all.
+#
+# The issue body is a stranger's text. It reaches the script only through an environment variable,
+# is never interpolated into a command, and the job can do nothing but label and comment.
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    if: contains(github.event.issue.labels.*.name, 'calibration')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the entry
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: python3 tools/check_calibration_issue.py > comment.md 2> label.txt
+
+      - name: Label and comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          label="calibration: $(tail -n 1 label.txt)"
+          gh label create "$label" --repo "$GITHUB_REPOSITORY" --force >/dev/null
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label "$label"
+          if [ "${{ github.event.action }}" = "opened" ]; then
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          fi

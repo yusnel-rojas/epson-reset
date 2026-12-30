@@ -12,6 +12,7 @@ import nl.rlabs.epsonreset.AppPaths
 import nl.rlabs.epsonreset.Diag
 import nl.rlabs.epsonreset.backup.Capture
 import nl.rlabs.epsonreset.backup.EepromBackup
+import nl.rlabs.epsonreset.db.Calibration
 import nl.rlabs.epsonreset.db.CapabilitySummary
 import nl.rlabs.epsonreset.db.CounterSpec
 import nl.rlabs.epsonreset.db.CounterSpecs
@@ -42,6 +43,10 @@ import nl.rlabs.epsonreset.net.NetworkAddress
 import nl.rlabs.epsonreset.net.PrinterMib
 import nl.rlabs.epsonreset.net.SavedPrinters
 import nl.rlabs.epsonreset.prefs.PreferencesStore
+import nl.rlabs.epsonreset.probe.PrinterReport
+import nl.rlabs.epsonreset.probe.SerialRedaction
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Executor
 import nl.rlabs.epsonreset.protocol.FakeTransport
@@ -61,6 +66,8 @@ import nl.rlabs.epsonreset.resources.overview_reason_no_addresses
 import nl.rlabs.epsonreset.resources.overview_reason_no_model
 import nl.rlabs.epsonreset.resources.overview_reason_not_opened
 import nl.rlabs.epsonreset.resources.overview_reason_stopped
+import nl.rlabs.epsonreset.resources.report_no_browser
+import nl.rlabs.epsonreset.resources.report_opened
 import nl.rlabs.epsonreset.resources.via_confirmed
 import nl.rlabs.epsonreset.resources.via_network_advert
 import nl.rlabs.epsonreset.resources.via_snmp
@@ -198,6 +205,9 @@ class ResetViewModel(
     },
     private val connectionTest: (DetectedPrinter, PrinterModel?) -> ConnectionTest.Result = ConnectionTest::run,
     private val queryPrinterMib: (String) -> PrinterMib.Reading? = { PrinterMib.read(it) },
+    private val resolveProfile: (String?, String?) -> PrinterProfile = { model, reported ->
+        PrinterProfiles.resolve(model, reported)
+    },
     private val loadSavedPrinters: () -> List<SavedPrinters.Saved> = SavedPrinters::load,
     private val addSavedPrinter: (SavedPrinters.Saved) -> List<SavedPrinters.Saved> = SavedPrinters::add,
     private val removeSavedPrinter: (Link.Network) -> List<SavedPrinters.Saved> = SavedPrinters::remove,
@@ -518,12 +528,24 @@ class ResetViewModel(
     var readWasSimulated by mutableStateOf(false)
         private set
 
+    /**
+     * How the selected printer behaves where it differs from the generic one — ink and pad levels,
+     * errors, maintenance jobs and the reset itself. Everything below asks this rather than the
+     * protocol code, so a printer's own [PrinterProfile] takes effect without any change here.
+     */
+    val profile: PrinterProfile
+        get() = resolveProfile(selectedModel?.name, selectedDevice?.device?.product)
+
+    /** The same for a model that may not be the selected one, such as the model of a saved snapshot. */
+    fun profileFor(model: PrinterModel?): PrinterProfile =
+        if (model == null || model.name == selectedModel?.name) profile else resolveProfile(model.name, null)
+
     /** [readReport] grouped into real counters. Empty when no layout is known for the model. */
     val decodedCounters: List<CounterReader.DecodedCounter>
         get() {
             val report = readReport ?: return emptyList()
             val model = selectedModel ?: return emptyList()
-            return CounterReader.decode(report.readings, specsFor(model))
+            return profile.pads.decode(report.readings, specsFor(model))
         }
 
     /**
@@ -550,7 +572,7 @@ class ResetViewModel(
         get() {
             val model = selectedModel ?: return emptyList()
             val report = counterDisplayReport ?: return emptyList()
-            return CounterReader.decode(report.readings, specsFor(model))
+            return profile.pads.decode(report.readings, specsFor(model))
         }
 
     enum class CounterByteState { PENDING, READING, READ, WRITING, ACKNOWLEDGED, VERIFIED, FAILED }
@@ -559,7 +581,8 @@ class ResetViewModel(
     var counterByteStates by mutableStateOf<Map<Int, CounterByteState>>(emptyMap())
         private set
 
-    fun specsFor(model: PrinterModel): List<CounterSpec> = counterSpecs?.get(model.name) ?: emptyList()
+    fun specsFor(model: PrinterModel): List<CounterSpec> =
+        profileFor(model).pads.specs(model, counterSpecs?.get(model.name) ?: emptyList())
 
     val history = CounterHistoryState(
         scope = scope,
@@ -607,7 +630,9 @@ class ResetViewModel(
         counterSpecs = { counterSpecs },
         updateCounterSpecs = { counterSpecs = it },
         specsFor = { specsFor(it) },
-        exportLog = { exportLog() },
+        profile = { profile },
+        // Bound for a public issue, unlike the log panel's own Copy.
+        exportLog = { SerialRedaction.strike(exportLog(), knownSerials()) },
         info = { info(it) },
         good = { good(it) },
         warn = { warn(it) },
@@ -621,6 +646,7 @@ class ResetViewModel(
         openTransport = { device, isDry -> openTransport(device, isDry) },
         transportError = { transportError },
         specsFor = { specsFor(it) },
+        knownSerials = { knownSerials() },
         otherOperationRunning = {
             runState == RunState.Running ||
                 reading ||
@@ -657,6 +683,7 @@ class ResetViewModel(
         readWasSimulated = { readWasSimulated },
         status = { status },
         specsFor = { specsFor(it) },
+        profileFor = { profileFor(it) },
         performRead = { model, device, isDry -> performRead(model, device, isDry) },
         selectModel = { selectModel(it) },
         updateQuery = { query = it },
@@ -692,6 +719,7 @@ class ResetViewModel(
         io = io,
         selectedDevice = { selectedDevice },
         status = { status },
+        profile = { profile },
         otherOperationRunning = { busy },
         transports = transports,
         trace = { trace(it) },
@@ -1707,6 +1735,7 @@ class ResetViewModel(
                         printerMib = refreshedMib,
                         counters = counters,
                         specs = model?.let(::specsFor).orEmpty(),
+                        profile = profile,
                         counterUnavailableReason = counterReason,
                     )
                     // Reset mode is a separate concern. Its dry-run preview must remain simulated,
@@ -1802,13 +1831,14 @@ class ResetViewModel(
         }
 
         var read: Status.Report? = null
+        val behaviour = profile
         val report = withContext(io) {
             openTransport(device, isDry).use { transport ->
                 transport?.let {
                     val counters =
-                        CounterReader.readAll(it, model, specsFor(model), listener) { cancelFlag.get() }
+                        behaviour.pads.read(it, model, specsFor(model), listener) { cancelFlag.get() }
                     // Reuse the channel the counter read already opened.
-                    if (!cancelFlag.get()) read = CounterReader.readStatus(it, listener)
+                    if (!cancelFlag.get()) read = behaviour.errors.readStatus(it, listener)
                     counters
                 }
             } ?: CounterReader.Report(model.name, emptyList(), transportError)
@@ -1831,10 +1861,12 @@ class ResetViewModel(
         if (!isDry) history.acceptLive(report, identifyingSerial(device, read?.serial))
         read?.let { s ->
             s.errorCode?.let { code ->
-                warn(Strings.get(Res.string.vm_printer_error, StatusText.error(code).resolveNow()))
+                warn(Strings.get(Res.string.vm_printer_error, behaviour.errors.describe(code).resolveNow()))
             }
-            s.inkLevels.takeIf { it.isNotEmpty() }?.let { levels ->
-                val inks = levels.joinToString(", ") { "${StatusText.inkColour(it).resolveNow()} ${it.percent}%" }
+            behaviour.ink.fromStatus(s).takeIf { it.isNotEmpty() }?.let { levels ->
+                val inks = levels.joinToString(", ") {
+                    "${behaviour.ink.colourName(it).resolveNow()} ${it.percent}%"
+                }
                 info(Strings.get(Res.string.vm_ink_levels, inks))
             }
         }
@@ -1858,7 +1890,8 @@ class ResetViewModel(
 
     private suspend fun readPrinterMib(device: DetectedPrinter, isDry: Boolean): PrinterMib.Reading? {
         val host = device.snmpLink?.host?.takeIf { !isDry } ?: return null
-        return withContext(io) { queryPrinterMib(host) }
+        val pads = profile.pads
+        return withContext(io) { pads.interpret(queryPrinterMib(host)) }
     }
 
     private fun describe(report: CounterReader.Report, isDry: Boolean) {
@@ -1910,7 +1943,8 @@ class ResetViewModel(
             progress = 0f
             progressLabel = Strings.get(Res.string.vm_generating)
 
-            val sequence = SequenceGenerator.generate(model)
+            val behaviour = profile
+            val sequence = behaviour.reset.sequence(model)
             counterByteStates = sequence.mapNotNull(Executor::writePacketTarget)
                 .associate { (address, _) -> address to CounterByteState.PENDING }
             info(
@@ -1954,7 +1988,7 @@ class ResetViewModel(
                 openTransport(device, isDry).use { transport ->
                     transport?.let {
                         onMain { progressLabel = Strings.get(Res.string.vm_reading_before_reset) }
-                        before = CounterReader.readAll(it, model, specsFor(model)) { cancelFlag.get() }
+                        before = behaviour.pads.read(it, model, specsFor(model)) { cancelFlag.get() }
                         onMain {
                             beforeReport = before
                             readReport = before
@@ -1967,7 +2001,7 @@ class ResetViewModel(
                         if (readFailure != null) return@let Executor.Result(error = readFailure)
 
                         // Ask who this is while the channel is open.
-                        val sampled = CounterReader.readStatus(it)
+                        val sampled = behaviour.errors.readStatus(it)
                         sampledStatus = sampled
                         onMain { sampled?.let { s -> status = s } }
 
@@ -1996,7 +2030,7 @@ class ResetViewModel(
                             is BackupOutcome.Saved -> backupFile = outcome.file
                         }
 
-                        val executed = Executor.execute(
+                        val executed = behaviour.reset.execute(
                             transport = it,
                             sequence = sequence,
                             listener = listener,
@@ -2005,7 +2039,7 @@ class ResetViewModel(
 
                         if (executed.success) {
                             onMain { progressLabel = Strings.get(Res.string.vm_verifying) }
-                            after = CounterReader.readAll(it, model, specsFor(model)) { cancelFlag.get() }
+                            after = behaviour.pads.read(it, model, specsFor(model)) { cancelFlag.get() }
                         }
                         executed
                     }
@@ -2073,7 +2107,7 @@ class ResetViewModel(
                     )
                 finalResult.success -> {
                     good(Strings.get(Res.string.vm_reset_complete, finalResult.writesTotal))
-                    warn(Strings.get(Res.string.vm_power_cycle_now))
+                    if (behaviour.reset.needsPowerCycle) warn(Strings.get(Res.string.vm_power_cycle_now))
                 }
                 else -> bad(finalResult.error.ifBlank { Strings.get(Res.string.vm_reset_incomplete) })
             }
@@ -2277,6 +2311,75 @@ class ResetViewModel(
         appendLine("# mode: " + if (dryRun) "dry run" else "live")
         appendLine()
         log.joinTo(this, "\n") { "${it.time}  [${it.level}] ${it.text}" }
+    }
+
+    /** Every serial the log could be carrying: the other printers found are named in it too. */
+    private fun knownSerials(): List<String> =
+        (devices.map { it.device.serial } + selectedDevice?.device?.serial + lastTest?.serial + status?.serial)
+            .filterNotNull()
+            .distinct()
+
+    /** Everything known about the selected printer and how far the app got with it. */
+    fun printerReportContext(): PrinterReport.Context {
+        val device = selectedDevice?.device
+        val test = lastTest
+        val report = readReport
+        return PrinterReport.Context(
+            appVersion = AppVersion.display,
+            platform = "%s %s (%s), Java %s".format(
+                System.getProperty("os.name"),
+                System.getProperty("os.version"),
+                System.getProperty("os.arch"),
+                System.getProperty("java.version"),
+            ),
+            usb = if (LibUsb.instance != null) "libusb loaded" else "libusb not loaded — ${LibUsb.loadError}",
+            descriptor = device?.product,
+            manufacturer = device?.manufacturer,
+            productId = device?.pidHex,
+            link = device?.let { "${it.link.kind} (${it.link.where})" },
+            accessNote = device?.accessNote,
+            deviceId = test?.identity?.fields.orEmpty(),
+            crossCheckedAs = device?.crossCheck?.name,
+            reportedModel = test?.reportedModel,
+            firmware = test?.firmware,
+            selectedModel = selectedModel?.name,
+            matchConfidence = selectedDevice?.confidence?.name,
+            familyCandidates = selectedDevice?.candidates.orEmpty().map { it.name },
+            nearestModels = database?.let { db ->
+                DeviceMatcher.nearest(device?.product, db).map { it.name }
+            }.orEmpty(),
+            opened = test?.opened,
+            answered = test?.answered,
+            reach = test?.reach?.name,
+            refusal = test?.refusal,
+            failure = test?.failure,
+            state = status?.state?.let { "0x%02X".format(it) },
+            error = status?.errorDescription,
+            statusFields = status?.fields.orEmpty()
+                .filter { it.type != Status.TYPE_SERIAL && it.type != 0x1F }
+                .map { "${it.name} (0x%02X)".format(it.type) to it.hex },
+            reads = report?.readings.orEmpty().map { PrinterReport.Read(it.address, it.value) },
+            readError = report?.error,
+            simulated = readWasSimulated,
+            serials = knownSerials(),
+            log = exportLog(),
+        )
+    }
+
+    /**
+     * Opens the printer-report issue form, prefilled. The report goes on the clipboard as well,
+     * whole: a log is usually longer than a URL will carry, and the form says to paste it.
+     */
+    fun reportProblem(toClipboard: (String) -> Unit) {
+        val context = printerReportContext()
+        val submission = PrinterReport.submission(context)
+
+        toClipboard(PrinterReport.report(context))
+        if (Browser.open(submission.url)) {
+            info(Strings.get(Res.string.report_opened))
+        } else {
+            warn(Strings.get(Res.string.report_no_browser, Calibration.ISSUE_BASE))
+        }
     }
 
     private companion object {

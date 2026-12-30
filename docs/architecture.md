@@ -14,6 +14,9 @@ protocol/   EpsonD4 constants, SequenceGenerator, Executor, CounterReader, Devic
             RemoteMode — the ESC/P2 print-data form of a command, for the actions the
             control channel parses but declines to perform
             Alignment — DT/DA/SV: print the patterns, submit a choice per pass, persist
+profile/    PrinterProfile — the generic behaviour, in five overridable areas: ink levels,
+            pad levels, errors, maintenance jobs, pad reset. PrinterProfiles — which printer,
+            series or line gets which; see docs/printer-profiles.md
 backup/     EepromBackup — the snapshot (taken before a write, or on request), the gate that
             blocks a run without one, and the read-back that makes a saved one viewable
             SnapshotComparison — two samples and what moved between them, at the counter

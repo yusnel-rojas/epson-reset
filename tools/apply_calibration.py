@@ -14,6 +14,12 @@ count into a percentage. They arrive as the JSON entry Epson Reset generates (se
 Usage:
     python3 tools/apply_calibration.py entry.json [--dry-run]
     pbpaste | python3 tools/apply_calibration.py - --dry-run
+    python3 tools/apply_calibration.py --report
+
+--report merges nothing. It lays what is on file out by counter layout and read key, which is the
+unit a pad capacity plausibly belongs to: which maxima agree across separately measured models (and
+are therefore offered to their unmeasured siblings as estimates), which disagree, and which readings
+recorded as `bounds` sit past a maximum or repeat exactly across units.
 
 The merge is a textual splice rather than a re-serialisation. calibrations.json is hand-formatted,
 and `"percent": 60.90` means something `json.dump` would destroy: the trailing zero is what says the
@@ -24,6 +30,7 @@ import json
 import sys
 
 COUNTERS = 'data/reinkpy/counters.json'
+DATABASE = 'data/reinkpy/database.json'
 CALIBRATIONS = 'data/curated/calibrations.json'
 
 
@@ -52,6 +59,63 @@ def existing_maxima(doc):
     return out
 
 
+def report(doc, declared, database):
+    """Print every calibrated counter grouped by (layout, read key), with what the entries say."""
+    families = {}
+    for model, counters in declared.items():
+        key = (json.dumps([c['addr'] for c in counters]), database.get(model))
+        families.setdefault(key, []).append(model)
+
+    def family_of(model):
+        counters = declared.get(model.lower())
+        if counters is None:
+            return None
+        return (json.dumps([c['addr'] for c in counters]), database.get(model.lower()))
+
+    seen = {}
+    for entry in doc.get('calibrations', []):
+        label = entry['models'][0]
+        for family in {family_of(m) for m in entry['models']} - {None}:
+            for kind, field in (('max', 'maxima'), ('atLeast', 'bounds')):
+                for item in entry.get(field, []):
+                    seen.setdefault((family, tuple(item['addr'])), []).append((label, kind, item[kind]))
+
+    findings = 0
+    for (family, addr), rows in sorted(seen.items(), key=lambda kv: (str(kv[0][0][1]), kv[0][1])):
+        members = families[family]
+        maxima = [(label, v) for label, kind, v in rows if kind == 'max']
+        bounds = [(label, v) for label, kind, v in rows if kind == 'atLeast']
+        values = sorted({v for _, v in maxima})
+
+        print(f'read key {family[1]} · {len(members)} models · addr {list(addr)}')
+        for label, v in maxima:
+            print(f'    max      {v:>8}  {label}')
+        for label, v in bounds:
+            print(f'    at least {v:>8}  {label}')
+
+        notes = []
+        if len(values) > 1:
+            notes.append(f'DISAGREE: maxima {values} within one layout and read key')
+        elif len(maxima) >= 2:
+            notes.append(f'agreed by {len(maxima)} measurements: estimated for unmeasured siblings')
+        elif len(maxima) == 1:
+            notes.append('one measurement: not generalised')
+        for label, v in bounds:
+            if values and v > min(values):
+                notes.append(f'CONTRADICTED: {label} read {v}, past the maximum {min(values)}')
+        repeated = sorted({v for _, v in bounds if sum(1 for _, w in bounds if w == v) > 1})
+        for v in repeated:
+            units = ', '.join(label for label, w in bounds if w == v)
+            verdict = f', against a maximum of {values[0]}' if values and values[0] != v else ''
+            notes.append(f'REPEATED: {units} all read exactly {v}{verdict} — a counter that stops there?')
+        for note in notes:
+            findings += note.split(':')[0].isupper()
+            print(f'    -> {note}')
+        print()
+
+    print(f'{findings} finding(s) to look at.' if findings else 'nothing contradicts anything.')
+
+
 def read_entry(source):
     """The submitted entry, however it was pasted: bare, wrapped, or as a list."""
     text = sys.stdin.read() if source == '-' else open(source).read()
@@ -77,9 +141,24 @@ def validate(entry, declared, already):
     if not models or not isinstance(models, list):
         fail('the entry names no models')
 
-    maxima = entry.get('maxima')
-    if not maxima or not isinstance(maxima, list):
-        fail('the entry carries no maxima')
+    maxima = entry.get('maxima', [])
+    bounds = entry.get('bounds', [])
+    if not isinstance(maxima, list) or not isinstance(bounds, list) or not (maxima or bounds):
+        fail('the entry carries no maxima and no bounds')
+
+    for bound in bounds:
+        addr = bound.get('addr')
+        if not isinstance(addr, list) or not isinstance(bound.get('atLeast'), int):
+            fail(f'a bound needs "addr" and an integer "atLeast": {bound}')
+        for model in models:
+            if model.lower() in declared and not any(c['addr'] == addr for c in declared[model.lower()]):
+                fail(f'{model} declares no counter at {addr}, so there is nothing to bound')
+            known = already.get((model.lower(), tuple(addr)))
+            if known is not None and bound['atLeast'] > known:
+                fail(
+                    f'{model} addr {addr} is calibrated at {known}, and this records a reading of '
+                    f'{bound["atLeast"]} past it. That contradicts the maximum — resolve it by hand.'
+                )
 
     for model in models:
         if model.lower() not in declared:
@@ -104,6 +183,14 @@ def validate(entry, declared, already):
 
         for model in models:
             counters = declared[model.lower()]
+            for counter in counters:
+                # 0x5E is Epson's limit byte. A group the reset writes it into is a counter and
+                # its boundary marker listed together, and decodes to a number that is neither.
+                if counter['addr'] == addr and ('?' in counter.get('desc', '') or 94 in counter.get('reset', [])):
+                    fail(
+                        f'{model} addr {addr} is a group upstream marks a guess, or one that mixes '
+                        'a limit byte in with the count. What it decodes to is not a counter value.'
+                    )
             if not any(counter['addr'] == addr for counter in counters):
                 shown = ', '.join(str(c['addr']) for c in counters)
                 fail(
@@ -156,7 +243,9 @@ def splice(text, entry_text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('entry', help='file holding the calibration entry, or - for stdin')
+    parser.add_argument('entry', nargs='?', help='file holding the calibration entry, or - for stdin')
+    parser.add_argument('--report', action='store_true', help='show what agrees and disagrees; merge nothing')
+    parser.add_argument('--database', default=DATABASE)
     parser.add_argument('--dry-run', action='store_true', help='validate and report, write nothing')
     parser.add_argument('--counters', default=COUNTERS)
     parser.add_argument('--calibrations', default=CALIBRATIONS)
@@ -166,15 +255,22 @@ def main():
     current_text = open(args.calibrations).read()
     current = json.loads(current_text)
 
+    if args.report:
+        keys = {name.lower(): model.get('rkey') for name, model in json.load(open(args.database)).items()}
+        report(current, declared, keys)
+        return
+    if not args.entry:
+        parser.error('an entry file is required unless --report is given')
+
     entry, entry_text = read_entry(args.entry)
     already = existing_maxima(current)
 
     validate(entry, declared, already)
 
     models = entry['models']
-    maxima = entry['maxima']
+    maxima = entry.get('maxima', [])
     pairs = {(m.lower(), tuple(x['addr'])) for m in models for x in maxima}
-    if pairs <= set(already):
+    if pairs and pairs <= set(already):
         print('already on file, unchanged — every maximum here matches what is recorded.')
         return
 

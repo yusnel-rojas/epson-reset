@@ -2,7 +2,7 @@
 
 A percentage needs a maximum, and Epson publishes none. Upstream declares one for 6 counters out of
 626; the rest of what this app knows was measured off a printer by hand. That is the entire reason
-**Percentage possible** reads 14 out of 1588 — not a missing feature, a missing measurement. And the
+**Percentage possible** reads 18 out of 1588 — not a missing feature, a missing measurement. And the
 only place a maximum can come from is a printer that has one to reveal.
 
 So the counters card carries the action that fills it: **Measure a maximum…**, top right, which
@@ -26,6 +26,43 @@ Alongside the percentage there is a box for **the count that tool shows**, which
 worth filling in. A tool reading a different number is reading a different counter, and its
 percentage would then calibrate the wrong thing — so a mismatch is refused, and reported as the
 layout finding it is rather than merged as a maximum.
+
+## What "service required" is worth
+
+The form does not take the tick on trust. It reads the printer's own status block, and the entry
+records which it was: `"status": "0x10"` when the firmware itself reports waste ink full, and
+`"status": "unconfirmed"` when it does not and the claim is the contributor's. The second is a
+lower bound until another unit agrees.
+
+One counter reaching its limit stops the printer. The others are wherever they happened to be —
+so three counters ticked at once are one maximum and two readings, and the report says so. An L3250
+filed 5371 on a counter three siblings stopped at 6346; it was the platen counter beside it that
+had tripped.
+
+A group upstream marks `(?)`, or one the reset writes a `0x5E` limit byte into, is refused outright:
+it decodes to a number, and the number is not a counter's value.
+
+## Estimates and bounds
+
+Two things sit beside the measured maxima, and neither is one.
+
+A **bound** is a reading that is not a maximum: `"bounds": [{ "addr": [48, 49], "atLeast": 5371 }]`
+in `calibrations.json`. The limit is at least that. The app shows it where it has nothing better.
+
+An **estimate** is never written down. Where two or more *separate entries*, on models with the
+same counter layout **and** the same read key, give the same maximum — and no bound from that family
+sits past it — their unmeasured siblings show it with a `~` and the names it was borrowed from.
+Today that is 6346 on addr 48, 49, from the ET-2820 and the ET-2870, for 131 models. An estimate is
+never "on file": measuring that model reports **new**, not **confirms**, and one contradicting
+bound withdraws it. `CapabilityTest` counts the two apart.
+
+```bash
+python3 tools/apply_calibration.py --report
+```
+
+prints every calibrated counter by layout and read key — what agrees, what disagrees, which bound
+contradicts a maximum, and which reading repeats exactly across units, the mark of a counter that
+has stopped counting at its limit.
 
 ## Which model, exactly
 
@@ -109,7 +146,7 @@ serial number, which would identify your printer in a public issue while adding 
 capacity is a model constant rather than a per-unit one. The window lists all of this before you
 send anything.
 
-The generated entry names **only the model measured**, never its siblings. 119 models share the
+The generated entry names **only the model measured**, never its siblings. 139 models share the
 ET-2820's EEPROM layout, and a shared layout does not prove identical pad capacity; widening the
 list is a judgement to make with the evidence in front of you.
 

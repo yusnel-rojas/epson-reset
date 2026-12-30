@@ -12,7 +12,11 @@ import nl.rlabs.epsonreset.resources.sweep_why_plausible
 /** Turns a raw address sweep into something a person can act on. */
 object SweepAnalysis {
 
-    enum class Confidence { FAMILY, LIKELY, WEAK }
+    /**
+     * Best first. [CHANGED] outranks the rest because it is the only one that is an observation
+     * rather than an inference: the bytes moved while the printer used ink.
+     */
+    enum class Confidence { CHANGED, FAMILY, LIKELY, WEAK }
 
     data class Candidate(
         val addresses: List<Int>,
@@ -32,12 +36,52 @@ object SweepAnalysis {
         sweep: DeviceInspector.Sweep,
         siblings: List<PrinterModel> = emptyList(),
         specsFor: (PrinterModel) -> List<CounterSpec> = { emptyList() },
+        /**
+         * An earlier sweep of the same printer, taken before it printed or cleaned. Waste counters
+         * are the bytes that rise with ink use, so whatever moved between the two is the answer the
+         * other rankings can only guess at.
+         */
+        baseline: DeviceInspector.Sweep? = null,
     ): List<Candidate> {
         val values = sweep.values
         if (values.isEmpty()) return emptyList()
 
         val out = mutableListOf<Candidate>()
         val claimed = mutableSetOf<Int>()
+
+        // 0. What moved since the baseline.
+        if (baseline != null) {
+            val before = baseline.values
+            val moved = values.keys.sorted().filter { it in before && before[it] != values[it] }
+
+            for (address in moved) {
+                if (address in claimed) continue
+                // A count's low byte moves long before its high byte does, so the neighbour above
+                // belongs to it whether or not it changed — unless it is a limit byte.
+                val next = address + 1
+                val paired = next in values && next in before && next !in claimed && values[next] != LIMIT_BYTE
+                val addresses = if (paired) listOf(address, next) else listOf(address)
+
+                fun le(from: Map<Int, Int>) = addresses.withIndex().sumOf { (i, a) ->
+                    from.getValue(a).toLong() shl
+                        (8 * i)
+                }
+                val was = le(before)
+                val now = le(values)
+
+                claimed += addresses
+                out += Candidate(
+                    addresses = addresses,
+                    value = now,
+                    confidence = Confidence.CHANGED,
+                    why = if (now > was) {
+                        "rose from $was to $now between the two sweeps"
+                    } else {
+                        "changed from $was to $now between the two sweeps — it fell, so probably not a waste counter"
+                    },
+                )
+            }
+        }
 
         // 1. Family layouts, for the siblings whose addresses this printer actually answered.
         for (model in siblings) {
@@ -118,12 +162,30 @@ object SweepAnalysis {
         """.trimIndent()
     }
 
-    /** A report to attach to an issue. */
+    /**
+     * A report to attach to an issue, without the printer's serial: [serials] and the device's own
+     * are struck from the text, and from the sweep where the EEPROM spells them.
+     */
     fun report(
         device: DetectedPrinter?,
         sweep: DeviceInspector.Sweep,
         candidates: List<Candidate>,
         keyResults: List<DeviceInspector.KeyResult> = emptyList(),
+        serials: List<String> = emptyList(),
+    ): String {
+        val known = serials + listOfNotNull(device?.serial)
+        val struck = SerialRedaction.addresses(sweep.values, known)
+        // A candidate's value is its bytes, so one lying over the serial would give part of it back.
+        val shown = candidates.filter { candidate -> candidate.addresses.none { it in struck } }
+        return SerialRedaction.strike(reportText(device, sweep, shown, keyResults, struck), known)
+    }
+
+    private fun reportText(
+        device: DetectedPrinter?,
+        sweep: DeviceInspector.Sweep,
+        candidates: List<Candidate>,
+        keyResults: List<DeviceInspector.KeyResult>,
+        struck: Set<Int>,
     ): String = buildString {
         appendLine("# Epson waste counter probe")
         appendLine()
@@ -137,7 +199,6 @@ object SweepAnalysis {
             appendLine("- Product: `${device.displayName}`")
             device.manufacturer?.let { appendLine("- Manufacturer: `$it`") }
             appendLine("- USB PID: `${device.pidHex}`")
-            device.serial?.let { appendLine("- Serial: `$it`") }
         } else {
             appendLine("- (no device details captured)")
         }
@@ -176,14 +237,15 @@ object SweepAnalysis {
         appendLine("## Full sweep")
         appendLine()
         appendLine("${sweep.answered} of ${sweep.total} addresses answered.")
+        if (struck.isNotEmpty()) appendLine("`**` marks the printer's serial number, struck out.")
         appendLine()
         appendLine("```")
-        appendLine(dump(sweep))
+        appendLine(dump(sweep, struck))
         appendLine("```")
     }
 
-    /** 16-column dump of the sweep; `--` marks an address that did not answer. */
-    fun dump(sweep: DeviceInspector.Sweep): String {
+    /** 16-column dump of the sweep; `--` marks an address that did not answer, `**` one in [struck]. */
+    fun dump(sweep: DeviceInspector.Sweep, struck: Set<Int> = emptySet()): String {
         if (sweep.requested.isEmpty()) return "(nothing swept)"
         val lo = sweep.requested.min()
         val hi = sweep.requested.max()
@@ -197,6 +259,7 @@ object SweepAnalysis {
                     append(
                         when {
                             address !in sweep.requested -> "   "
+                            address in struck -> "** "
                             else -> sweep.values[address]?.let { "%02X ".format(it) } ?: "-- "
                         },
                     )

@@ -16,6 +16,8 @@ import nl.rlabs.epsonreset.db.PrinterModel
 import nl.rlabs.epsonreset.device.ConnectionTest
 import nl.rlabs.epsonreset.device.MatchedPrinter
 import nl.rlabs.epsonreset.i18n.Strings
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Status
 import nl.rlabs.epsonreset.resources.Res
@@ -63,6 +65,7 @@ class CalibrationState(
     private val counterSpecs: () -> CounterSpecs?,
     private val updateCounterSpecs: (CounterSpecs) -> Unit,
     private val specsFor: (PrinterModel) -> List<CounterSpec>,
+    private val profile: () -> PrinterProfile = { PrinterProfiles.generic },
     private val exportLog: () -> String = { "" },
     private val info: (String) -> Unit,
     private val good: (String) -> Unit,
@@ -208,6 +211,15 @@ class CalibrationState(
             }
         }
 
+    /**
+     * Whether the printer's own status block says the pad is full, or null when there is no status
+     * to go by. "Service required" is otherwise the contributor's word, and the report says which.
+     */
+    val wasteFullReported: Boolean?
+        get() = status()?.let { it.state == Status.STATE_ERROR && it.errorCode == Status.ERROR_WASTE_INK_FULL }
+
+    private val printerReportsWasteFull: Boolean get() = wasteFullReported == true
+
     /** One counter's line on the form. A null outcome means the user has not answered it yet. */
     data class Row(val counter: CounterReader.DecodedCounter, val outcome: Calibration.Outcome?)
 
@@ -215,7 +227,7 @@ class CalibrationState(
         get() = calibratableCounters.map { counter ->
             val input = input(counter.spec.addresses)
             val basis = when {
-                input.serviceRequired -> Calibration.Basis.ServiceRequired
+                input.serviceRequired -> Calibration.Basis.ServiceRequired(confirmed = printerReportsWasteFull)
                 input.percent.isNotBlank() ->
                     Calibration.Basis.Reference(input.percent, input.reportedValue)
                 else -> return@map Row(counter, null)
@@ -228,7 +240,7 @@ class CalibrationState(
 
     private fun onFile(spec: CounterSpec): Int? {
         val model = selectedModel() ?: return null
-        return bundled[model.name]?.firstOrNull { it.addresses == spec.addresses }?.max
+        return bundled[model.name]?.firstOrNull { it.addresses == spec.addresses }?.knownMax
     }
 
     val measurements: List<Calibration.Measured>
@@ -364,7 +376,7 @@ class CalibrationState(
             transport = selectedDevice()?.device?.let { if (it.isNetwork) "network (SNMP)" else "USB" },
             firmware = lastTest()?.firmware,
             appVersion = AppVersion.display,
-            inkLevels = status()?.inkLevels.orEmpty().map { it.colour to it.percent },
+            inkLevels = profile().ink.fromStatus(status()).map { it.colour to it.percent },
             statusFields = statusFields,
             note = note,
             log = exportLog(),

@@ -46,13 +46,17 @@ import nl.rlabs.epsonreset.i18n.counterName
 import nl.rlabs.epsonreset.i18n.resolve
 import nl.rlabs.epsonreset.i18n.resolveNow
 import nl.rlabs.epsonreset.net.PrinterMib
+import nl.rlabs.epsonreset.profile.PrinterProfile
+import nl.rlabs.epsonreset.profile.PrinterProfiles
 import nl.rlabs.epsonreset.protocol.CounterReader
 import nl.rlabs.epsonreset.protocol.Status
 import nl.rlabs.epsonreset.resources.Res
 import nl.rlabs.epsonreset.resources.counters_answered
 import nl.rlabs.epsonreset.resources.counters_check_maximums
 import nl.rlabs.epsonreset.resources.counters_coverage
+import nl.rlabs.epsonreset.resources.counters_detail_at_least
 import nl.rlabs.epsonreset.resources.counters_detail_bytes_only
+import nl.rlabs.epsonreset.resources.counters_detail_estimate
 import nl.rlabs.epsonreset.resources.counters_detail_no_maximum
 import nl.rlabs.epsonreset.resources.counters_detail_percent
 import nl.rlabs.epsonreset.resources.counters_endianness
@@ -92,6 +96,8 @@ internal data class OverviewCounterRow(
     val percent: Double?,
     val detail: String,
     val uncertain: Boolean,
+    /** The maximum is a measured sibling's, so the percentage is a guess and is marked as one. */
+    val estimated: Boolean = false,
 )
 
 internal enum class OverviewCounterLevel { LOW, REACHING, MAXED }
@@ -109,16 +115,23 @@ internal fun overviewCounterCoverageLabel(report: CounterReader.Report): String?
 }
 
 /** Whether the percentage/value summary has at least one decoded, reported counter to show. */
-internal fun overviewCounterSummaryAvailable(report: CounterReader.Report?, specs: List<CounterSpec>): Boolean =
-    report?.takeIf { it.answered > 0 }?.let { current ->
-        specs.isNotEmpty() && CounterReader.decode(current.readings, specs).any { counter ->
-            counter.bytes.any { it != null }
-        }
-    } == true
+internal fun overviewCounterSummaryAvailable(
+    report: CounterReader.Report?,
+    specs: List<CounterSpec>,
+    pads: PrinterProfile.PadLevels = PrinterProfiles.generic.pads,
+): Boolean = report?.takeIf { it.answered > 0 }?.let { current ->
+    specs.isNotEmpty() && pads.decode(current.readings, specs).any { counter ->
+        counter.bytes.any { it != null }
+    }
+} == true
 
 /** Current counter status only: no reset destinations and no model-only placeholder values. */
-internal fun overviewCounterRows(report: CounterReader.Report, specs: List<CounterSpec>): List<OverviewCounterRow> {
-    val decoded = CounterReader.decode(report.readings, specs)
+internal fun overviewCounterRows(
+    report: CounterReader.Report,
+    specs: List<CounterSpec>,
+    pads: PrinterProfile.PadLevels = PrinterProfiles.generic.pads,
+): List<OverviewCounterRow> {
+    val decoded = pads.decode(report.readings, specs)
     val rows = decoded.mapNotNull { counter ->
         if (counter.bytes.none { it != null }) return@mapNotNull null
         val maximum = counter.spec.max?.takeIf { it > 0 }?.toLong()
@@ -131,12 +144,23 @@ internal fun overviewCounterRows(report: CounterReader.Report, specs: List<Count
             percent = counter.percent,
             detail = when {
                 counter.value == null -> Strings.get(Res.string.counters_detail_bytes_only)
+                maximum != null && counter.spec.isEstimated ->
+                    Strings.get(
+                        Res.string.counters_detail_estimate,
+                        "%.1f".format(counter.percent),
+                        counter.spec.estimatedFrom.joinToString(", "),
+                    )
+
                 maximum != null ->
                     Strings.get(Res.string.counters_detail_percent, "%.1f".format(counter.percent))
+
+                counter.spec.lowerBound != null ->
+                    Strings.get(Res.string.counters_detail_at_least, "%,d".format(counter.spec.lowerBound))
 
                 else -> Strings.get(Res.string.counters_detail_no_maximum)
             },
             uncertain = counter.spec.isUncertain,
+            estimated = counter.spec.isEstimated,
         )
     }.toMutableList()
 
@@ -163,8 +187,9 @@ fun OverviewCountersCard(
     specs: List<CounterSpec>,
     onCalibrate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    pads: PrinterProfile.PadLevels = PrinterProfiles.generic.pads,
 ) {
-    val rows = overviewCounterRows(report, specs)
+    val rows = overviewCounterRows(report, specs, pads)
     if (report.answered == 0 || rows.isEmpty()) return
 
     Column(
@@ -226,7 +251,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
                 color = if (row.uncertain) StatusColors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            if (percent == null) {
+            if (percent == null || row.estimated) {
                 Text(row.detail, style = MaterialTheme.typography.labelSmall, color = StatusColors.muted, maxLines = 1)
             }
         }
@@ -249,7 +274,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "%.1f%%".format(percent),
+                if (row.estimated) "~%.0f%%".format(percent) else "%.1f%%".format(percent),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -263,7 +288,7 @@ private fun OverviewCounterStatusRow(row: OverviewCounterRow) {
 
         Text(
             if (row.maximum != null && row.value != null) {
-                "${row.current} / %,d".format(row.maximum)
+                "${row.current} / ${if (row.estimated) "~" else ""}%,d".format(row.maximum)
             } else {
                 row.current
             },
@@ -286,6 +311,7 @@ fun CounterOverview(
     plan: WritePlan = WritePlan.None,
     simulated: Boolean = false,
     modifier: Modifier = Modifier,
+    pads: PrinterProfile.PadLevels = PrinterProfiles.generic.pads,
     /** Whether to echo [report].error inline. Off where the status bar already reports it, so a live
      *  read failure isn't said twice. */
     showError: Boolean = true,
@@ -300,7 +326,7 @@ fun CounterOverview(
     val previous = before?.readings?.associate { it.address to it.value }.orEmpty()
     val showBefore = previous.isNotEmpty()
     val previousCounters = before?.let { sample ->
-        CounterReader.decode(sample.readings, counters.map { it.spec })
+        pads.decode(sample.readings, counters.map { it.spec })
     }.orEmpty()
     val decodedAddresses = counters.flatMapTo(mutableSetOf()) { it.spec.addresses }
     val otherBytes = report.readings.filter { it.address !in decodedAddresses }
@@ -487,7 +513,7 @@ private fun CounterByteRow(
                 )
                 counter.spec.max?.takeIf { it > 0 }?.let { max ->
                     Text(
-                        " / $max",
+                        if (counter.spec.isEstimated) " / ~$max" else " / $max",
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,7 +522,7 @@ private fun CounterByteRow(
                 counter.percent?.let { pct ->
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "%.2f%%".format(pct),
+                        if (counter.spec.isEstimated) "~%.0f%%".format(pct) else "%.2f%%".format(pct),
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         color = when {
@@ -767,8 +793,13 @@ private fun LegendItem(marker: String, label: String, tone: Color) {
  * (full width, no divider) when the other has no data; the card hides entirely when neither does.
  */
 @Composable
-fun SuppliesCard(status: Status.Report?, mib: PrinterMib.Reading?, modifier: Modifier = Modifier) {
-    val levels = status?.inkLevels.orEmpty()
+fun SuppliesCard(
+    status: Status.Report?,
+    mib: PrinterMib.Reading?,
+    modifier: Modifier = Modifier,
+    profile: PrinterProfile = PrinterProfiles.generic,
+) {
+    val levels = profile.ink.fromStatus(status)
     val inkShown = levels.isNotEmpty()
 
     // The ink block already lists the colour inks, so the right side drops those and keeps only what
@@ -789,21 +820,26 @@ fun SuppliesCard(status: Status.Report?, mib: PrinterMib.Reading?, modifier: Mod
             .padding(14.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            if (inkShown) InkColumn(levels, status?.serial, Modifier.weight(1f))
+            if (inkShown) InkColumn(levels, status?.serial, profile.ink, Modifier.weight(1f))
             if (inkShown && statusShown) {
                 VerticalDivider(
                     Modifier.padding(horizontal = 14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                 )
             }
-            if (statusShown) StatusColumn(mib.lifeCount, supplies, Modifier.weight(1f))
+            if (statusShown) StatusColumn(mib.lifeCount, supplies, profile, Modifier.weight(1f))
         }
     }
 }
 
 /** The colours side: exact ink levels from the ST2 block, each bar tinted by its ink. */
 @Composable
-private fun InkColumn(levels: List<Status.InkLevel>, serial: String?, modifier: Modifier = Modifier) {
+private fun InkColumn(
+    levels: List<Status.InkLevel>,
+    serial: String?,
+    ink: PrinterProfile.InkLevels,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -824,10 +860,11 @@ private fun InkColumn(levels: List<Status.InkLevel>, serial: String?, modifier: 
 
         Spacer(Modifier.height(10.dp))
 
-        for (ink in levels) {
+        for (level in levels) {
+            val low = ink.isLow(level)
             Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    StatusText.inkColour(ink).resolve(),
+                    ink.colourName(level).resolve(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(96.dp),
@@ -842,19 +879,19 @@ private fun InkColumn(levels: List<Status.InkLevel>, serial: String?, modifier: 
                 ) {
                     Box(
                         Modifier
-                            .fillMaxWidth(ink.percent.coerceIn(0, 100) / 100f)
+                            .fillMaxWidth(level.percent.coerceIn(0, 100) / 100f)
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(inkColour(ink.colour, ink.isLow)),
+                            .background(inkColour(level.colour, low)),
                     )
                 }
 
                 Text(
-                    "%3d%%".format(ink.percent),
+                    "%3d%%".format(level.percent),
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = if (ink.isLow) FontWeight.Bold else FontWeight.Normal,
-                    color = if (ink.isLow) StatusColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (low) FontWeight.Bold else FontWeight.Normal,
+                    color = if (low) StatusColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(52.dp),
                 )
             }
@@ -864,7 +901,12 @@ private fun InkColumn(levels: List<Status.InkLevel>, serial: String?, modifier: 
 
 /** The extras side: the standard-MIB figures the ink block can't give — lifetime pages, waste. */
 @Composable
-private fun StatusColumn(lifeCount: Long?, supplies: List<PrinterMib.Supply>, modifier: Modifier = Modifier) {
+private fun StatusColumn(
+    lifeCount: Long?,
+    supplies: List<PrinterMib.Supply>,
+    profile: PrinterProfile,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -903,7 +945,7 @@ private fun StatusColumn(lifeCount: Long?, supplies: List<PrinterMib.Supply>, mo
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             Spacer(Modifier.height(6.dp))
-            for (supply in supplies) SupplyRow(supply)
+            for (supply in supplies) SupplyRow(supply, profile)
         }
     }
 }
@@ -920,7 +962,8 @@ private fun inkColour(name: String, isLow: Boolean): Color = when {
 }
 
 @Composable
-private fun SupplyRow(supply: PrinterMib.Supply) {
+private fun SupplyRow(supply: PrinterMib.Supply, profile: PrinterProfile) {
+    val warns = profile.warns(supply)
     val name = supply.description.takeIf { it.isNotBlank() }
         ?: supply.colour
         ?: supply.typeLabel?.resolve()
@@ -935,9 +978,9 @@ private fun SupplyRow(supply: PrinterMib.Supply) {
             modifier = Modifier.width(140.dp),
         )
 
-        val percent = supply.percent
+        val percent = if (supply.isWaste) profile.pads.percentFull(supply) else profile.ink.percent(supply)
         if (percent != null) {
-            val tone = supplyTone(supply)
+            val tone = supplyTone(supply, warns)
             Box(
                 Modifier
                     .weight(1f)
@@ -962,8 +1005,8 @@ private fun SupplyRow(supply: PrinterMib.Supply) {
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = if (supply.isWarn) FontWeight.Bold else FontWeight.Normal,
-                color = if (supply.isWarn) StatusColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (warns) FontWeight.Bold else FontWeight.Normal,
+                color = if (warns) StatusColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(84.dp),
             )
         } else {
@@ -980,8 +1023,8 @@ private fun SupplyRow(supply: PrinterMib.Supply) {
 /** Consumables run down (warn near empty); receptacles fill up (warn near full). Ink is tinted by
  *  its colour — the fallback view where these are the only levels shown reads far better for it. */
 @Composable
-private fun supplyTone(supply: PrinterMib.Supply): Color = when {
-    supply.isWarn -> StatusColors.bad
+private fun supplyTone(supply: PrinterMib.Supply, warns: Boolean): Color = when {
+    warns -> StatusColors.bad
     supply.isWaste -> StatusColors.warn
     else -> supplyInkColour(supply.colour ?: supply.description) ?: MaterialTheme.colorScheme.primary
 }
